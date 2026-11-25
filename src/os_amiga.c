@@ -1468,8 +1468,8 @@ mch_breakcheck(int force UNUSED)
 }
 
 /*
- * mch_expandpath() - this code does wild-card pattern matching using the arp
- *		      routines.
+ * mch_expandpath() - this code does wild-card pattern matching using the
+ *		      MatchFirst() and MatchNext() routines.
  *
  * "pat" has backslashes before chars that are not to be expanded.
  * Returns the number of matches found.
