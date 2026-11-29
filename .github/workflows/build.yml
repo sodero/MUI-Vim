@@ -21,19 +21,33 @@ jobs:
             short: ppc-amigaos
             image: rolfkopman/os4env
             mount: /opt/code
+            cc: cc
+            installer: true
           - name: AROS i386 ABI V0
             short: i386-aros
             image: rolfkopman/arosi386v0env
             mount: /opt/code
+            cc: cc
+            installer: true
           - name: AROS x86_64 ABI V1
             short: x86_64-aros
             image: rolfkopman/arosx64v1env
             mount: /opt/code
+            cc: cc
+            installer: true
           - name: MorphOS
             short: ppc-morphos
             image: rolfkopman/mosenv
             mount: /gg/code
-        build-type: [tiny, small, normal, huge, mui]
+            cc: cc
+            installer: true
+          - name: AmigaOS 3
+            short: m68k-amigaos
+            image: stefanreinauer/amiga-gcc:gcc-v16.2
+            mount: /opt/code
+            cc: m68k-amigaos-gcc
+            installer: false
+        build-type: [tiny, normal, huge, mui]
 
     steps:
     - name: Checkout code
@@ -46,10 +60,10 @@ jobs:
           -v ${{ github.workspace }}/src:${{ matrix.platform.mount }} \
           -w ${{ matrix.platform.mount }} \
           -e BUILD=${{ matrix.build-type }} \
-          ${{ matrix.platform.image }} make -f Make_ami.mak CC=cc
+          ${{ matrix.platform.image }} make -f Make_ami.mak CC=${{ matrix.platform.cc }}
 
     - name: Compile InstallerLG
-      if: matrix.build-type == 'mui'
+      if: matrix.build-type == 'mui' && matrix.platform.installer
       run: |
         git clone --depth=1 https://github.com/sodero/InstallerLG.git
         docker run --rm \
@@ -66,7 +80,7 @@ jobs:
           -v ${{ github.workspace }}:${{ matrix.platform.mount }} \
           -w ${{ matrix.platform.mount }} \
           -e BUILD=${{ matrix.build-type }} \
-          ${{ matrix.platform.image }} make dist CC=cc
+          ${{ matrix.platform.image }} make dist CC=${{ matrix.platform.cc }}
 
     - name: Save artifact
       if: matrix.build-type == 'mui'
@@ -77,31 +91,3 @@ jobs:
           dist/tmp/*
         retention-days: 30
         overwrite: true
-
-  # AmigaOS 3 uses the m68k-amigaos-gcc toolchain image, which includes the NDK,
-  # the MUI and TheBar headers and LHa.  The package has no Installer binary,
-  # the Install script is run by the Installer that comes with AmigaOS 3.
-  build-m68k:
-    name: AmigaOS 3 - mui
-    runs-on: ubuntu-latest
-    container: stefanreinauer/amiga-gcc:gcc-v16.2
-
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@v6
-
-    - name: Mark git directory as safe
-      run: git config --global --add safe.directory '*'
-
-    - name: Compile MUI and console builds and create archive
-      run: make -f Make_ami.mak -j"$(nproc)" dist
-
-    - name: Save artifact
-      uses: actions/upload-artifact@v7
-      with:
-        name: MUI-Vim-${{ github.sha }}-m68k-amigaos
-        path: |
-          dist/tmp/*
-        retention-days: 30
-        overwrite: true
-        if-no-files-found: error
