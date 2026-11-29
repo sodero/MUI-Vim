@@ -503,11 +503,7 @@ typedef long long vimlong_T;
 #  include <strings.h>
 # endif
 # ifdef HAVE_STAT_H
-#  ifdef AMIGA
-#   include <sys/stat.h>
-#  else
-#   include <stat.h>
-#  endif
+#  include <stat.h>
 # endif
 # ifdef HAVE_STDLIB_H
 #  include <stdlib.h>
