@@ -17,34 +17,53 @@ jobs:
       matrix:
         platform:
           - name: AmigaOS4
+            short: ppc-amigaos
             image: rolfkopman/os4env
             mount: /opt/code
-            os: AmigaOS
+            cc: cc
+            installer: true
           - name: AROS i386 ABI V0
+            short: i386-aros
             image: rolfkopman/arosi386v0env
             mount: /opt/code
-            os: AROS
+            cc: cc
+            installer: true
           - name: AROS x86_64 ABI V1
+            short: x86_64-aros
             image: rolfkopman/arosx64v1env
             mount: /opt/code
-            os: AROS
+            cc: cc
+            installer: true
           - name: MorphOS
+            short: ppc-morphos
             image: rolfkopman/mosenv
             mount: /gg/code
-            os: MorphOS
+            cc: cc
+            installer: true
+          # The toolchain image has the NDK, the MUI and TheBar headers and LHa,
+          # but cc is the host compiler.  No Installer binary, InstallerLG does
+          # not build for m68k with GCC 16.2.  The Install script is run by the
+          # Installer that comes with AmigaOS 3.
+          - name: AmigaOS 3
+            short: m68k-amigaos
+            image: stefanreinauer/amiga-gcc:gcc-v16.2
+            mount: /opt/code
+            cc: m68k-amigaos-gcc
+            installer: false
 
     steps:
     - name: Checkout code
       uses: actions/checkout@v6
 
     - name: Compile InstallerLG
+      if: matrix.platform.installer
       run: |
         git clone --depth=1 https://github.com/sodero/InstallerLG.git
         docker run --rm \
           -v ${{ github.workspace }}:${{ matrix.platform.mount }} \
           -w ${{ matrix.platform.mount }} \
           ${{ matrix.platform.image }} make -C InstallerLG/build
-          cp InstallerLG/build/Installer dist/extras/${{ matrix.platform.os }}
+          cp InstallerLG/build/Installer dist/extras/${{ matrix.platform.short }}
           find dist
 
     - name: Compile MUI-Vim
@@ -53,7 +72,7 @@ jobs:
           -v ${{ github.workspace }}:${{ matrix.platform.mount }} \
           -w ${{ matrix.platform.mount }} \
           -e BUILD=mui \
-          ${{ matrix.platform.image }} make dist
+          ${{ matrix.platform.image }} make dist CC=${{ matrix.platform.cc }}
 
     - name: Publish release
       uses: softprops/action-gh-release@v3
