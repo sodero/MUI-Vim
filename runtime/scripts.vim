@@ -26,14 +26,15 @@ endif
 let s:line1 = getline(1)
 
 " Amiga Installer
-if s:line1 =~ '^; $VER:'
-\ && s:line2 =~ '^; Install script for'
-set ft=installer
+if s:line1 =~ '^; $VER:' && getline(2) =~ '^; Install script for'
+  setl ft=installer
+  finish
+endif
 
-" AmigaDos scripts
-elseif $TERM == "morphos"
-\ && (s:line1 =~# "^;" || s:line1 =~? '^\.bra')
-set ft=amiga
+" AmigaDOS scripts on MorphOS
+if $TERM == "morphos" && (s:line1 =~# "^;" || s:line1 =~? '^\.bra')
+  setl ft=amiga
+  finish
 endif
 
 " The main code is in a compiled function for speed.
