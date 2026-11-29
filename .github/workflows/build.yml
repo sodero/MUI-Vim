@@ -46,7 +46,8 @@ jobs:
             image: stefanreinauer/amiga-gcc:gcc-v16.2
             mount: /opt/code
             cc: m68k-amigaos-gcc
-            installer: false
+            installer: true
+            installer-args: OS=AmigaOS CPU=m68k CC=m68k-amigaos-gcc
         build-type: [tiny, normal, huge, mui]
 
     steps:
@@ -69,7 +70,7 @@ jobs:
         docker run --rm \
           -v ${{ github.workspace }}:${{ matrix.platform.mount }} \
           -w ${{ matrix.platform.mount }} \
-          ${{ matrix.platform.image }} make -C InstallerLG/build
+          ${{ matrix.platform.image }} make -C InstallerLG/build ${{ matrix.platform.installer-args }}
           cp InstallerLG/build/Installer dist/extras/${{ matrix.platform.short }}
           find dist
 

@@ -40,16 +40,13 @@ jobs:
             mount: /gg/code
             cc: cc
             installer: true
-          # The toolchain image has the NDK, the MUI and TheBar headers and LHa,
-          # but cc is the host compiler.  No Installer binary, InstallerLG does
-          # not build for m68k with GCC 16.2.  The Install script is run by the
-          # Installer that comes with AmigaOS 3.
           - name: AmigaOS 3
             short: m68k-amigaos
             image: stefanreinauer/amiga-gcc:gcc-v16.2
             mount: /opt/code
             cc: m68k-amigaos-gcc
-            installer: false
+            installer: true
+            installer-args: OS=AmigaOS CPU=m68k CC=m68k-amigaos-gcc
 
     steps:
     - name: Checkout code
@@ -62,7 +59,7 @@ jobs:
         docker run --rm \
           -v ${{ github.workspace }}:${{ matrix.platform.mount }} \
           -w ${{ matrix.platform.mount }} \
-          ${{ matrix.platform.image }} make -C InstallerLG/build
+          ${{ matrix.platform.image }} make -C InstallerLG/build ${{ matrix.platform.installer-args }}
           cp InstallerLG/build/Installer dist/extras/${{ matrix.platform.short }}
           find dist
 
