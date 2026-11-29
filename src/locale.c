@@ -223,6 +223,12 @@ init_locale(void)
 {
     setlocale(LC_ALL, "");
 
+# ifdef __amigaos3__
+    // libnix on AmigaOS 3 returns false from IsLower(), IsUpper() and
+    // IsSpace() for all characters. Use the "C" table as workaround.
+    setlocale(LC_CTYPE, "C");
+# endif
+
 # ifdef FEAT_GUI_GTK
     // Tell Gtk not to change our locale settings.
     gtk_disable_setlocale();
