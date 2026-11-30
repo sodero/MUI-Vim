@@ -54,7 +54,7 @@ an 50.10.210 &Syntax.AB.Algol68 :cal SetSyn("algol68")<CR>
 an 50.10.220 &Syntax.AB.ALSA\ config :cal SetSyn("alsaconf")<CR>
 an 50.10.230 &Syntax.AB.Altera\ AHDL :cal SetSyn("ahdl")<CR>
 an 50.10.240 &Syntax.AB.Amiga\ DOS :cal SetSyn("amiga")<CR>
-an 50.10.215 &Syntax.AB.AmigaGuide :cal SetSyn("amigaguide")<CR>
+an 50.10.245 &Syntax.AB.AmigaGuide :cal SetSyn("amigaguide")<CR>
 an 50.10.250 &Syntax.AB.AMPL :cal SetSyn("ampl")<CR>
 an 50.10.260 &Syntax.AB.Ant\ build\ file :cal SetSyn("ant")<CR>
 an 50.10.270 &Syntax.AB.ANTLR :cal SetSyn("antlr")<CR>
@@ -314,7 +314,6 @@ an 50.50.210 &Syntax.HIJK.Hercules :cal SetSyn("hercules")<CR>
 an 50.50.220 &Syntax.HIJK.Hex\ dump.XXD :cal SetSyn("xxd")<CR>
 an 50.50.230 &Syntax.HIJK.Hex\ dump.Intel\ MCS51 :cal SetSyn("hex")<CR>
 an 50.50.240 &Syntax.HIJK.Hg\ commit :cal SetSyn("hgcommit")<CR>
-an 50.50.210 &Syntax.HIJK.Hollywood :cal SetSyn("hollywood")<CR>
 an 50.50.250 &Syntax.HIJK.HIP :cal SetSyn("hip")<CR>
 an 50.50.260 &Syntax.HIJK.HLSL :cal SetSyn("hlsl")<CR>
 an 50.50.270 &Syntax.HIJK.HLSPlaylist :cal SetSyn("hlsplaylist")<CR>

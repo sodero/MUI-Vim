@@ -67,7 +67,7 @@ SynMenu AB.Algol68:algol68
 SynMenu AB.ALSA\ config:alsaconf
 SynMenu AB.Altera\ AHDL:ahdl
 SynMenu AB.Amiga\ DOS:amiga
-SynMenu AB.AmigaGuide\ AmigaGuide:amigaguide
+SynMenu AB.AmigaGuide:amigaguide
 SynMenu AB.AMPL:ampl
 SynMenu AB.Ant\ build\ file:ant
 SynMenu AB.ANTLR:antlr
