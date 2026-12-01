@@ -51,6 +51,9 @@ Hollywood syntax highlighting.
 @TOC "Main"
 @{B}__NOW__@{UB}
 - Update to VIM __VER__
+
+@{B}2026-12-01@{UB}
+- Update to VIM 9.2.1388
 - Full AmigaOS3 support (Stefan Reinauer)
 - MUI 3.8 scrollbar fix
 - AmigaDOS syntax highlighting updated
