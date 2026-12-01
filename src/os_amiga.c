@@ -1222,7 +1222,8 @@ get_shellsize_fallback(void)
 	char reply[sizeof(format) + 2 * sizeof(VIM_TOSTR(INT_MAX))] = { 0 };
 
 	// Read return sequence from input.
-	if (Read(raw_in, reply, sizeof(reply) - 1) > 0)
+	if (WaitForChar(raw_in, 1000000L) &&
+            Read(raw_in, reply, sizeof(reply) - 1) > 0)
 	{
 	    int rows, cols;
 
@@ -1345,26 +1346,23 @@ mch_get_shellsize(void)
 
     wb_window = get_window(id);
 
-    if (wb_window != NULL)
+    if (wb_window != NULL && oldwindowtitle == NULL)
+	oldwindowtitle = (char_u *) wb_window->Title;
+
+    struct ConUnit *con = wb_window != NULL ? get_console(id) : NULL;
+
+    if (con != NULL)
     {
-	if (oldwindowtitle == NULL)
-	    oldwindowtitle = (char_u *) wb_window->Title;
-
-	struct ConUnit *con = get_console(id);
-
-	if (con != NULL)
-	{
-	    Rows = con->cu_YMax + 1;
-	    Columns = con->cu_XMax + 1;
-	    term_console = TRUE;
-	}
-	else if (get_shellsize_fallback() == OK)
-	    term_console = TRUE;
-	else if (have_size)
-	{
-	    term_console = TRUE;
-	    keep_size = TRUE;
-	}
+	Rows = con->cu_YMax + 1;
+	Columns = con->cu_XMax + 1;
+	term_console = TRUE;
+    }
+    else if (get_shellsize_fallback() == OK)
+	term_console = TRUE;
+    else if (have_size)
+    {
+	term_console = TRUE;
+	keep_size = TRUE;
     }
 
     free_window_infodata(id);
