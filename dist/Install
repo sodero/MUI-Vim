@@ -188,12 +188,22 @@
 (delete (tackon @default-dest "Vim installer") (infos))
 (delete (tackon @default-dest "INSTALLATION.txt") (infos))
 
+; The installer itself and its files are copied along with the rest of
+; the archive.  "Installer" is from releases before InstallerLG was renamed.
+(delete (tackon @default-dest "Install") (infos))
+(delete (tackon @default-dest "InstallerLG"))
+(delete (tackon @default-dest "Installer"))
+(delete (tackon @default-dest "banner.png"))
+
 ;---------------------------------------------------------------------------------------------------------------------------------------------
 ; Workaround for bugs in MorphOS Installer (delete (infos)) is broken, and so
 ; is (if (exists..), we need to insert the (= ..) to make it work.
 ;---------------------------------------------------------------------------------------------------------------------------------------------
 (if (= (exists (tackon @default-dest "Vim installer.info")) 1)
     (delete (tackon @default-dest "Vim installer.info"))
+)
+(if (= (exists (tackon @default-dest "Install.info")) 1)
+    (delete (tackon @default-dest "Install.info"))
 )
 (complete 50)
 

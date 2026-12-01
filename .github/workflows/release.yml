@@ -60,7 +60,7 @@ jobs:
           -v ${{ github.workspace }}:${{ matrix.platform.mount }} \
           -w ${{ matrix.platform.mount }} \
           ${{ matrix.platform.image }} make -C InstallerLG/build ${{ matrix.platform.installer-args }}
-          cp InstallerLG/build/Installer dist/extras/${{ matrix.platform.short }}
+          cp InstallerLG/build/Installer dist/extras/${{ matrix.platform.short }}/InstallerLG
           find dist
 
     - name: Compile MUI-Vim
