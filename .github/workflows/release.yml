@@ -80,9 +80,11 @@ jobs:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
     - name: Install LFTP
+      if: startsWith(github.ref, 'refs/tags/')
       run: sudo apt-get install -y lftp
 
     - name: Publish release on Aminet
+      if: startsWith(github.ref, 'refs/tags/')
       env:
         FTP_HOST: ${{ secrets.FTP_SERVER }}
         FTP_USER: ${{ secrets.FTP_USERNAME }}
