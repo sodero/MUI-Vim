@@ -1,7 +1,7 @@
 @DATABASE "Default"
 @NODE Main "MUI-Vim __VER__ guide"
 @TOC Contents
-@$VER: MUI-Vim.guide __VER__ (26.03.22) english
+@$VER: MUI-Vim.guide __VER__ (__NOW__) english
 @{" Introduction     " LINK "Introduction"} What's MUI-Vim?
 @{" Installation     " LINK "Installation"} Installing MUI-Vim
 @{" Compatibility    " LINK "Compatibility"} Plugin compatibility
@@ -49,7 +49,7 @@ Hollywood syntax highlighting.
 
 @NODE "Changelog" "Changelog"
 @TOC "Main"
-@{B}2026-NOT-YET@{UB}
+@{B}__NOW__@{UB}
 - Update to VIM __VER__
 - Full AmigaOS3 support (Stefan Reinauer)
 - MUI 3.8 scrollbar fix

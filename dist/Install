@@ -1,5 +1,5 @@
 ; Vim
-; $VER: MUI-Vim __VER__
+; $VER: MUI-Vim __VER__ (__NOW__)
 
 (set @app-name "Vim")
 (set #root "")

@@ -21,6 +21,15 @@ EXT:=extras
 DEST:=MUI-Vim
 VER?=0
 REV?=0
+NOW:=$(shell date +%Y-%m-%d || echo 1985-07-23)
+
+#------------------------------------------------------------------------------------------
+# Template translation, writes "$(1)" to stdout with the placeholders filled in.
+#------------------------------------------------------------------------------------------
+define translate
+$(SED) -e "s/__VER__/$(VER).$(REV)/g" -e "s/__NOW__/$(NOW)/g" \
+	-e "s/__ARC__/$(TARGET)/g" $(1)
+endef
 
 #------------------------------------------------------------------------------------------
 # Create archive and Aminet readme
@@ -50,8 +59,7 @@ README_CPU = /__CPU__/{N;d;}
 endif
 
 tmp/$(DEST)-$(TARGET).readme: | tmp
-	cat aminet/README.bin | $(SED) -e "s/__VER__/$(VER).$(REV)/" | \
-	$(SED) -e "s/__ARC__/$(TARGET)/" | $(SED) -e "$(README_CPU)" > $@
+	$(call translate,aminet/README.bin) | $(SED) -e "$(README_CPU)" > $@
 
 tmp/$(DEST)-$(TARGET).lha: $(DEST)-$(TARGET).lha | tmp
 	mv $< $@
@@ -78,8 +86,8 @@ ifeq ($(TARGET),m68k-amigaos)
 	cp palette/*.png $(DEST)/runtime/icons
 endif
 	cp $(EXT)/$(TARGET)/* $(DEST)
-	cat "Install" | $(SED) -e "s/__VER__/$(VER).$(REV)/" > $(DEST)/Install
-	cat $(DEST).guide | $(SED) -e "s/__VER__/$(VER).$(REV)/" > $(DEST)/$(DEST).guide
+	$(call translate,Install) > $(DEST)/Install
+	$(call translate,$(DEST).guide) > $(DEST)/$(DEST).guide
 	cp *.png $(DEST)
 
 $(DEST).info: | $(DEST)/$(DEST).info
