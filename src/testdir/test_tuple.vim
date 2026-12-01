@@ -1147,6 +1147,62 @@ func Test_tuple_type_check()
   call v9.CheckSourceFailure(lines, 'E1012: Type mismatch; expected tuple<number, ...list<string>> but got tuple<number, ...list<bool>>')
 endfunc
 
+" Test for checking the type of a tuple at runtime, when an item has type
+" "any" or the number of items is not known when compiling
+def Test_tuple_runtime_type_check()
+  var lines =<< trim END
+    var a: any = 'x'
+    var t: tuple<number, number> = (1, a)
+  END
+  v9.CheckSourceDefExecAndScriptFailure(lines, 'E1012: Type mismatch; expected tuple<number, number> but got tuple<number, string>', 2)
+
+  lines =<< trim END
+    vim9script
+    def Fn(): tuple<number, number>
+      var a: any = 'x'
+      var t: tuple<number, any> = (1, a)
+      return t
+    enddef
+    Fn()
+  END
+  v9.CheckSourceFailure(lines, 'E1012: Type mismatch; expected tuple<number, number> but got tuple<number, string>', 3)
+
+  lines =<< trim END
+    vim9script
+    def Fn(t: tuple<list<number>>)
+    enddef
+    def Foo()
+      var l: list<any> = [1, 'a']
+      var t: tuple<list<any>> = (l,)
+      Fn(t)
+    enddef
+    Foo()
+  END
+  v9.CheckSourceFailure(lines, 'E1013: Argument 1: type mismatch, expected tuple<list<number>> but got tuple<list<any>>', 3)
+
+  lines =<< trim END
+    var v: tuple<...list<number>> = (1, 2, 3)
+    var t: tuple<number> = v
+  END
+  v9.CheckSourceDefExecAndScriptFailure(lines, 'E1012: Type mismatch; expected tuple<number> but got tuple<number, number, number>', 2)
+
+  lines =<< trim END
+    var v: tuple<...list<number>> = (1,)
+    var t: tuple<number, number, ...list<number>> = v
+  END
+  v9.CheckSourceDefExecAndScriptFailure(lines, 'E1012: Type mismatch; expected tuple<number, number, ...list<number>> but got tuple<number>', 2)
+
+  # a value that matches the type is accepted
+  lines =<< trim END
+    var a: any = 2
+    var t: tuple<number, number> = (1, a)
+    var v: tuple<...list<number>> = (3,)
+    var u: tuple<number> = v
+    assert_equal(((1, 2), (3,)), (t, u))
+  END
+  v9.CheckSourceDefAndScriptSuccess(lines)
+enddef
+
 " Test for using a tuple with fewer items than required by a variadic tuple
 " type
 def Test_tuple_variadic_min_items()
@@ -1629,6 +1685,35 @@ def Test_tuple_typecast()
   v9.CheckSourceDefAndScriptFailure(lines, [
         \ 'E1012: Type mismatch; expected tuple<number> but got tuple<string, string>',
         \ 'E1012: Type mismatch; expected tuple<number> but got tuple<string, string>'])
+
+  # a variadic tuple type is different from a tuple type with a List item
+  lines =<< trim END
+    var b: tuple<number, list<number>> = (1, [2])
+    var x = <tuple<number, ...list<number>>>b
+  END
+  v9.CheckSourceDefAndScriptFailure(lines, 'E1012: Type mismatch; expected tuple<number, ...list<number>> but got tuple<number, list<number>>', 2)
+
+  lines =<< trim END
+    var b: tuple<number, list<number>> = (1, [2])
+    var x = <tuple<number, list<number>>>b
+    assert_equal((1, [2]), x)
+  END
+  v9.CheckSourceDefAndScriptSuccess(lines)
+enddef
+
+" Test for the common type of a variadic tuple and a tuple with a List item
+def Test_tuple_variadic_common_type()
+  var lines =<< trim END
+    vim9script
+    def Fn(c: bool): tuple<number, list<number>>
+      var a: tuple<number, ...list<number>> = (1, 2, 3)
+      var b: tuple<number, list<number>> = (1, [2])
+      var x = c ? a : b
+      return x
+    enddef
+    assert_equal((1, [2]), Fn(false))
+  END
+  v9.CheckSourceSuccess(lines)
 enddef
 
 " Test for using a tuple in string interpolation

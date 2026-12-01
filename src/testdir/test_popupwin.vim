@@ -4366,7 +4366,8 @@ func Test_popupmenu_info_hidden_does_not_clear_menu()
   END
   call writefile(lines, 'XpopupInfoHidden', 'D')
   let s:pty_out = ''
-  let job = job_start(GetVimCommandCleanTerm() .. ' -S XpopupInfoHidden', #{
+  " -n to disable swapfile
+  let job = job_start(GetVimCommandCleanTerm() .. ' -n -S XpopupInfoHidden', #{
         \ pty: 1,
         \ out_mode: 'raw',
         \ env: #{TERM: 'xterm', LINES: '24', COLUMNS: '80'},
@@ -6153,6 +6154,25 @@ func Test_popup_image_clear_with_empty_dict()
   " The same popup can be re-armed with a fresh image after clearing.
   call popup_setoptions(winid, #{image: #{data: blob, width: 2, height: 2}})
   call assert_true(has_key(popup_getoptions(winid), 'image'))
+
+  call popup_close(winid)
+
+  set imageprotocol&
+endfunc
+
+func Test_popup_image_kept_when_setting_other_options()
+  CheckFeature image_popup
+  set imageprotocol=.*:sixel
+
+  let blob = repeat([0xff, 0x00, 0x00], 2 * 2)->list2blob()
+  let winid = popup_create('', #{line: 1, col: 1, title: 'foo'})
+  call popup_setoptions(winid, #{image: #{data: blob, width: 2, height: 2}})
+  call assert_true(has_key(popup_getoptions(winid), 'image'))
+
+  call popup_setoptions(winid, #{zindex: 100})
+  call assert_true(has_key(popup_getoptions(winid), 'image'))
+  call assert_equal(blob, popup_getoptions(winid).image.data)
+  call assert_equal('foo', popup_getoptions(winid).title)
 
   call popup_close(winid)
 

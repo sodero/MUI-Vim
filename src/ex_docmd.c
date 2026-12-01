@@ -3824,8 +3824,15 @@ find_ex_command(
 
 	    if (vim9 && *p == '<')
 	    {
+		char_u *cmdp = eap->cmd;
+
+		// "s<foo<bar<" is an Ex command
+		if (ASCII_ISLOWER(*cmdp))
+		    while (ASCII_ISALNUM(*cmdp))
+			++cmdp;
+
 		// generic function type args
-		if (skip_generic_func_type_args(&p) == FAIL)
+		if (cmdp != p && skip_generic_func_type_args(&p) == FAIL)
 		{
 		    eap->cmdidx = CMD_SIZE;
 		    return p;
@@ -8297,9 +8304,10 @@ get_prevdir(cdscope_T scope)
  * Deal with the side effects of changing the current directory.
  * When 'scope' is CDSCOPE_TABPAGE then this was after an ":tcd" command.
  * When 'scope' is CDSCOPE_WINDOW then this was after an ":lcd" command.
+ * "old_dir" is the directory before the change, NULL if unknown.
  */
     void
-post_chdir(cdscope_T scope)
+post_chdir(cdscope_T scope, char_u *old_dir)
 {
     if (scope != CDSCOPE_WINDOW)
 	// Clear tab local directory for both :cd and :tcd
@@ -8330,7 +8338,10 @@ post_chdir(cdscope_T scope)
     }
 
     last_chdir_reason = NULL;
-    shorten_fnames(vim_strchr(p_cpo, CPO_NOSYMLINKS) == NULL);
+    if (vim_strchr(p_cpo, CPO_NOSYMLINKS) == NULL || old_dir == NULL)
+	shorten_fnames(TRUE);
+    else
+	shorten_fnames_keep_symlinks(old_dir);
 }
 
 /*
@@ -8451,7 +8462,7 @@ changedir_func(
     tofree = *pp;  // new_dir may use this
     *pp = pdir;
 
-    post_chdir(scope);
+    post_chdir(scope, pdir);
 
     if (dir_differs)
 	apply_autocmds(EVENT_DIRCHANGED, acmd_fname, new_dir, FALSE, curbuf);
@@ -8873,6 +8884,11 @@ ex_copymove(exarg_T *eap)
 	return;
     }
     get_flags(eap);
+    if (*eap->arg)
+    {
+	semsg(_(e_trailing_characters_str), eap->arg);
+	return;
+    }
 
     /*
      * move or copy lines from 'eap->line1'-'eap->line2' to below line 'n'

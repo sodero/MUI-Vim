@@ -529,6 +529,54 @@ def Test_class_defined_twice()
   writefile(lines, 'XclassTwice.vim', 'D')
   source XclassTwice.vim
   source XclassTwice.vim
+
+  # When a class, enum or interface cannot be defined, the body must not be
+  # executed as commands.
+  lines =<< trim END
+    vim9script
+    g:body_executed = 0
+    class There
+    endclass
+    enum Color
+      Red
+    endenum
+    interface Shape
+    endinterface
+
+    # already defined
+    silent! class There
+      g:body_executed = 1
+    endclass
+    assert_match('E1041:', v:errmsg)
+    silent! enum Color
+      g:body_executed = 2
+    endenum
+    assert_match('E1041:', v:errmsg)
+    silent! interface Shape
+      g:body_executed = 3
+    endinterface
+    assert_match('E1041:', v:errmsg)
+
+    # invalid name
+    silent! class there
+      g:body_executed = 4
+    endclass
+    assert_match('E1314:', v:errmsg)
+    silent! enum color
+      g:body_executed = 5
+    endenum
+    assert_match('E1415:', v:errmsg)
+
+    # trailing characters
+    silent! class Here xyz
+      g:body_executed = 6
+    endclass
+    assert_match('E488:', v:errmsg)
+
+    assert_equal(0, g:body_executed)
+  END
+  v9.CheckSourceSuccess(lines)
+  unlet g:body_executed
 enddef
 
 def Test_returning_null_object()
@@ -731,6 +779,82 @@ def Test_null_object_assign_compare()
   v9.CheckSourceSuccess(lines)
 enddef
 
+" Test that the result of a "?:" or "??" expression with objects of different
+" classes is type checked in a def function
+def Test_ternary_objects_of_different_classes()
+  var header =<< trim END
+    vim9script
+    class A
+    endclass
+    class B
+    endclass
+    enum Color
+      Red
+    endenum
+    enum Light
+      Red
+    endenum
+  END
+
+  v9.CheckSourceFailure(header + ['def Fn(b: bool)',
+                                  '  var c: Color = b ? Light.Red : Color.Red',
+                                  'enddef', 'Fn(true)'],
+        'E1012: Type mismatch; expected enum<Color> but got enum<Light>', 1)
+  v9.CheckSourceFailure(header + ['def Fn(b: bool): Color',
+                                  '  return b ? Light.Red : Color.Red',
+                                  'enddef', 'Fn(true)'],
+        'E1012: Type mismatch; expected enum<Color> but got enum<Light>', 1)
+  v9.CheckSourceFailure(header + ['def Fn(b: bool)',
+                                  '  var a: A = b ? B.new() : A.new()',
+                                  'enddef', 'Fn(true)'],
+        'E1012: Type mismatch; expected object<A> but got object<B>', 1)
+  v9.CheckSourceFailure(header + ['def Fn()',
+                                  '  var c: Color = null_object ?? Light.Red',
+                                  'enddef', 'Fn()'],
+        'E1012: Type mismatch; expected enum<Color> but got enum<Light>', 1)
+  v9.CheckSourceFailure(header + ['def Fn(b: bool)',
+                                  '  var l: list<Color> = b ? [Light.Red] : [Color.Red]',
+                                  'enddef', 'Fn(true)'],
+        'E1012: Type mismatch; expected list<enum<Color>> but got list<enum<Light>>', 1)
+
+  # values that match the type are accepted
+  var lines =<< trim END
+    vim9script
+    interface I
+      def Name(): string
+    endinterface
+    class A implements I
+      def Name(): string
+        return 'A'
+      enddef
+    endclass
+    class B implements I
+      def Name(): string
+        return 'B'
+      enddef
+    endclass
+    class C extends A
+    endclass
+    enum Color
+      Red
+    endenum
+    enum Light
+      Red
+    endenum
+
+    def Fn(b: bool): list<string>
+      var c: Color = b ? Light.Red : Color.Red
+      var i: I = b ? A.new() : B.new()
+      var a: A = b ? C.new() : A.new()
+      var n: Color = b ? Color.Red : null_object
+      var x = b ? A.new() : B.new()
+      return [c.name, i.Name(), typename(a), string(n == null_object), x.Name()]
+    enddef
+    assert_equal(['Red', 'B', 'object<A>', 'true', 'B'], Fn(false))
+  END
+  v9.CheckSourceSuccess(lines)
+enddef
+
 " Test for object member initialization and disassembly
 def Test_class_member_initializer()
   var lines =<< trim END
@@ -766,6 +890,16 @@ def Test_class_member_initializer()
           instr)
   END
   v9.CheckSourceSuccess(lines)
+
+  # using a class variable in the initializer of an earlier one
+  lines =<< trim END
+    vim9script
+    class Foo
+      static var a: number = Foo.b
+      static var b: number = 1
+    endclass
+  END
+  v9.CheckSourceFailure(lines, 'E1440: Class variable "b" used before it is initialized', 5)
 enddef
 
 def Test_member_any_used_as_object()
@@ -1606,6 +1740,54 @@ def Test_class_object_compare()
     v9.CheckSourceFailure(class_lines
           + ['def Test()'] + op_lines + ['enddef', 'Test()'], 'E1153: Invalid operation for object')
   endfor
+enddef
+
+" Test that objects cannot be compared with an ordering operator by max(),
+" min() and in a legacy script
+def Test_object_ordering_compare()
+  var lines =<< trim END
+    vim9script
+    class A
+    endclass
+    enum Color
+      Red, Green, Blue
+    endenum
+    assert_fails('max(Color.values)', 'E1153: Invalid operation for object')
+    assert_fails('min(Color.values)', 'E1153: Invalid operation for object')
+    assert_fails('max({a: Color.Red, b: Color.Blue})', 'E1153: Invalid operation for object')
+    assert_fails('min((Color.Red, Color.Blue))', 'E1153: Invalid operation for object')
+    assert_fails('max([A.new(), A.new()])', 'E1153: Invalid operation for object')
+    # with a single item there is nothing to compare
+    assert_true(max([Color.Green]) is Color.Green)
+
+    def Fn(): any
+      return max(Color.values)
+    enddef
+    assert_fails('Fn()', 'E1153: Invalid operation for object')
+  END
+  v9.CheckSourceSuccess(lines)
+
+  lines =<< trim END
+    vim9script
+    export class A
+    endclass
+    export enum Color
+      Red, Green
+    endenum
+  END
+  writefile(lines, 'Xobjectcompare.vim', 'D')
+
+  lines =<< trim END
+    import './Xobjectcompare.vim' as m
+    call assert_fails('echo s:m.Color.Red < s:m.Color.Green', 'E1153: Invalid operation for object')
+    call assert_fails('echo s:m.Color.Green >= s:m.Color.Red', 'E1153: Invalid operation for object')
+    call assert_fails('echo s:m.A.new() <= s:m.A.new()', 'E1153: Invalid operation for object')
+    call assert_true(s:m.Color.Red == s:m.Color.Red)
+    call assert_true(s:m.Color.Red != s:m.Color.Green)
+    call assert_true(s:m.Color.Red is s:m.Color.Red)
+    call assert_true(s:m.A.new() isnot s:m.A.new())
+  END
+  v9.CheckSourceScriptSuccess(lines)
 enddef
 
 def Test_object_type()
@@ -11656,6 +11838,98 @@ def Test_dict_of_objects()
     catch
       assert_exception('Vim(var):E1012: Type mismatch; expected enum<C> but got object<B>')
     endtry
+  END
+  v9.CheckSourceSuccess(lines)
+enddef
+
+" Test that the items of a List or Dict with objects of different classes are
+" type checked when assigned to a variable with a List or Dict type
+def Test_mixed_objects_in_typed_container()
+  var header =<< trim END
+    vim9script
+    class A
+    endclass
+    class B
+    endclass
+    enum Color
+      Red
+    endenum
+    enum Fruit
+      Apple
+    endenum
+  END
+
+  # in a script
+  v9.CheckSourceFailure(header + ['var l: list<A> = [A.new(), B.new()]'],
+        'E1012: Type mismatch; expected object<A> but got object<B>', 12)
+  v9.CheckSourceFailure(header + ['var l: list<Color> = [Color.Red, Fruit.Apple]'],
+        'E1012: Type mismatch; expected enum<Color> but got enum<Fruit>', 12)
+  v9.CheckSourceFailure(header + ['var d: dict<Color> = {a: Color.Red, b: Fruit.Apple}'],
+        'E1012: Type mismatch; expected enum<Color> but got enum<Fruit>', 12)
+  v9.CheckSourceFailure(header + ['var d: dict<list<Color>> = {a: [Color.Red, Fruit.Apple]}'],
+        'E1012: Type mismatch; expected enum<Color> but got enum<Fruit>', 12)
+  v9.CheckSourceFailure(header + ['def Fn(l: list<Color>)', 'enddef',
+                                  'Fn([Color.Red, Fruit.Apple])'],
+        'E1013: Argument 1: type mismatch, expected enum<Color> but got enum<Fruit>', 14)
+
+  # in a def function
+  v9.CheckSourceFailure(header + ['def Fn()',
+                                  '  var l: list<A> = [A.new(), B.new()]',
+                                  'enddef', 'Fn()'],
+        'E1012: Type mismatch; expected object<A> but got object<B>', 1)
+  v9.CheckSourceFailure(header + ['def Fn()',
+                                  '  var l: list<list<Color>> = [[Color.Red], [Fruit.Apple]]',
+                                  'enddef', 'Fn()'],
+        'E1012: Type mismatch; expected list<enum<Color>> but got list<enum<Fruit>>', 1)
+  v9.CheckSourceFailure(header + ['def Fn(l: list<Color>)', 'enddef',
+                                  'def Gn()', '  Fn([Color.Red, Fruit.Apple])',
+                                  'enddef', 'Gn()'],
+        'E1013: Argument 1: type mismatch, expected enum<Color> but got enum<Fruit>', 1)
+
+  # objects of different classes with a common interface or base class and
+  # null objects can still be used
+  var lines =<< trim END
+    vim9script
+    interface I
+      def Name(): string
+    endinterface
+    class A implements I
+      def Name(): string
+        return 'A'
+      enddef
+    endclass
+    class B implements I
+      def Name(): string
+        return 'B'
+      enddef
+    endclass
+    class C extends A
+    endclass
+    enum Color
+      Red
+    endenum
+
+    var l: list<I> = [A.new(), B.new()]
+    assert_equal(['A', 'B'], l->mapnew((_, v) => v.Name()))
+    var l2: list<A> = [A.new(), C.new()]
+    assert_equal(2, len(l2))
+    var l3: list<Color> = [Color.Red, null_object]
+    assert_true(l3[1] == null_object)
+    var l4: list<object<any>> = [A.new(), B.new()]
+    assert_equal('list<object<any>>', typename([A.new(), B.new()]))
+
+    def Fn(): list<string>
+      var m: list<I> = [A.new(), B.new()]
+      var m2: list<A> = [C.new(), A.new()]
+      var m3: list<Color> = [null_object, Color.Red]
+      var names: list<string> = []
+      for o in [A.new(), B.new()]
+        names->add(o.Name())
+      endfor
+      return m->mapnew((_, v) => v.Name()) + names
+                + [string(len(m2)), string(m3[1] is Color.Red)]
+    enddef
+    assert_equal(['A', 'B', 'A', 'B', '2', 'true'], Fn())
   END
   v9.CheckSourceSuccess(lines)
 enddef
