@@ -1,4 +1,4 @@
-*starting.txt*	For Vim version 9.2.  Last change: 2026 Nov 22
+*starting.txt*	For Vim version 9.2.  Last change: 2026 Nov 27
 
 
 		  VIM REFERENCE MANUAL	  by Bram Moolenaar
@@ -734,14 +734,10 @@ Technical detail:
 	"c:newcli" command and the "PIPE:" device are required for this to
 	work).  Running Vim in a CLI of its own is required to get the ":sh"
 	and ":!" commands to work correctly.
-	Without the -f option the original Vim exits right away, so the
-	calling program does not know when the edit session in the new
-	window finishes.  With the -f option (foreground mode) the script
-	also sends the return code of the new Vim back through a second
-	pipe, and the original Vim waits for it before exiting.  The -f
-	option can be used when Vim is started by a mail program which waits
-	for the edit session to finish.  The ":sh" and ":!" commands work in
-	both cases.
+	Without the -f option the original Vim exits right away.  With the
+	-f option (foreground mode) it waits for the new Vim to exit, which
+	is useful when Vim is started by a program that waits for the edit
+	session to finish.  The ":sh" and ":!" commands work in both cases.
 
 Vim will automatically recognize the window size and react to window
 resizing.  Under Amiga DOS 1.3, it is advised to use the fastfonts program,

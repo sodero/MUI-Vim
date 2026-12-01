@@ -21,6 +21,7 @@
 #include <workbench/startup.h>
 #include <dos/dostags.h>	    // for 2.0 functions
 #include <dos/dosasl.h>
+#include <proto/utility.h>
 
 // From version 4 of AmigaOS, several system structures must be allocated
 // and freed using system functions. "struct AnchorPath" is one.
@@ -290,66 +291,69 @@ static BOOL is_gui_args(int argc, char **argv)
 static void free_cmd_args(void)
 {
     if (cmd_args == NULL)
-    {
 	return;
-    }
 
     char **arg = cmd_args;
 
     while(*arg)
     {
-	free(*arg);
+	vim_free(*arg);
 	arg++;
     }
 
-    free(cmd_args);
+    vim_free(cmd_args);
     cmd_args = NULL;
 }
 
 /*
- * Replace argv with the corresponding list of Workbench arguments
+ * Replace argv with the corresponding list of Workbench arguments if started
+ * from WB, otherwise leave argv as it is.
  */
 int get_cmd_argsA(int argc, char ***argvp)
 {
-    struct WBStartup *wb = (struct WBStartup *) *argvp;
-    if (argc || !wb->sm_NumArgs)
-    {
+    if (argc)
 	return argc;
-    }
+
+    struct WBStartup *wb = (struct WBStartup *) *argvp;
+
+    if (!wb->sm_NumArgs)
+	exit(RETURN_ERROR);
 
     free_cmd_args();
-    cmd_args = calloc(wb->sm_NumArgs + 1, sizeof(char *));
+
+    cmd_args = ALLOC_CLEAR_MULT(char *, wb->sm_NumArgs + 1);
+
     if (cmd_args == NULL)
-    {
-	return 0;
-    }
+	exit(RETURN_ERROR);
 
     int i = 0;
     struct WBArg *arg = wb->sm_ArgList;
-    BPTR old = CurrentDir(arg->wa_Lock);
-    cmd_args[i++] = strdup(arg->wa_Name);
+    static char path[PATH_MAX + 1];
+
+    if (NameFromLock(arg->wa_Lock, path, PATH_MAX) &&
+	AddPart(path, arg->wa_Name, PATH_MAX))
+	cmd_args[i++] = (char *)vim_strsave((char_u *)path);
+    else
+	cmd_args[i++] = (char *)vim_strsave((char_u *)arg->wa_Name);
 
     while(i < wb->sm_NumArgs && cmd_args[i - 1])
     {
-	static char path[PATH_MAX + 1];
-
-	// If the argument starts with a '-' and there's no such file, just
-	// copy it verbatim. If it's file, copy the absolute path.
 	if (arg[i].wa_Name[0] != '-' &&
-	    NameFromLock(arg[i].wa_Lock, path, PATH_MAX))
-	{
-	    AddPart(path, arg[i].wa_Name, PATH_MAX);
-	    cmd_args[i] = strdup(path);
-	}
+	    NameFromLock(arg[i].wa_Lock, path, PATH_MAX) &&
+	    AddPart(path, arg[i].wa_Name, PATH_MAX))
+	    cmd_args[i] = (char *)vim_strsave((char_u *)path);
 	else
-	{
-	    cmd_args[i] = strdup(arg[i].wa_Name);
-	}
-	i++;
+	    cmd_args[i] = (char *)vim_strsave((char_u *)arg[i].wa_Name);
+	++i;
+    }
+
+    if (cmd_args[i - 1] == NULL)
+    {
+	free_cmd_args();
+	exit(RETURN_ERROR);
     }
 
     *argvp = cmd_args;
-    (void) CurrentDir(old);
     return i;
 }
 
@@ -361,7 +365,7 @@ int get_cmd_argsA(int argc, char ***argvp)
  * CLI). This also is the best way to assure proper working in a next
  * Workbench release.
  *
- * For the -f option (foreground mode) we open our own window and disable :sh.
+ * For the -f option (foreground mode) we wait for a signal from the new CLI.
  * Otherwise the calling program would never know when editing is finished.
  */
 
@@ -372,32 +376,50 @@ struct Pipe
 };
 
 /*
- * Create and open a new pipe with "mode" (MODE_NEWFILE or MODE_OLDFILE).
+ * Create and open a new pipe with "mode" (MODE_NEWFILE/MODE_OLDFILE).
  * Return open pipe or NULL on error.
  */
     static struct Pipe *
 new_pipe(int mode)
 {
-    struct Pipe *pipe = ALLOC_ONE(struct Pipe);
+    struct Pipe *pipe = ALLOC_CLEAR_ONE(struct Pipe);
 
     if (pipe == NULL)
-    {
-	emsg(_(e_out_of_memory));
-	return NULL;
-    }
+	return pipe;
 
-    static unsigned long id;
-
-    vim_snprintf(pipe->name, NUMBUFLEN, "PIPE:VIM%ld_%lu", mch_get_pid(), id++);
+    vim_snprintf(pipe->name, sizeof(pipe->name), "PIPE:VIM%lu",
+	(unsigned long) GetUniqueID());
 
     pipe->handle = Open(pipe->name, mode);
 
     if (pipe->handle != (BPTR) NULL)
 	return pipe;
 
-    semsg(_(e_cannot_open_str), pipe->name);
-
     vim_free(pipe);
+
+    return NULL;
+}
+
+/*
+ * Create new pipe from "pipe" with "mode" (MODE_NEWFILE/MODE_OLDFILE).
+ * Return open pipe or NULL on error.
+ */
+    static struct Pipe *
+dup_pipe(struct Pipe *pipe, int mode)
+{
+    struct Pipe *dup = ALLOC_CLEAR_ONE(struct Pipe);
+
+    if (dup == NULL)
+	return dup;
+
+    STRCPY(dup->name, pipe->name);
+
+    dup->handle = Open(dup->name, mode);
+
+    if (dup->handle != (BPTR) NULL)
+	return dup;
+
+    vim_free(dup);
 
     return NULL;
 }
@@ -425,21 +447,6 @@ free_pipe(struct Pipe *pipe)
 read_pipe(struct Pipe *pipe, char *buf, int len)
 {
     return Read(pipe->handle, buf, len);
-}
-
-/*
- * Read a single byte from "pipe".
- * Return the byte read, -1 on EOF or error.
- */
-    static int
-getc_pipe(struct Pipe *pipe)
-{
-    unsigned char byte;
-
-    if (read_pipe(pipe, &byte, 1) != 1)
-	return -1;
-
-    return byte;
 }
 
 /*
@@ -483,6 +490,34 @@ puts_pipe(struct Pipe *pipe, const char *buf)
     return write_pipe(pipe, buf, strlen(buf));
 }
 
+/*
+ * Return the CLI number of this process.
+ */
+    static LONG
+cli_number(void)
+{
+    struct Process *self = (struct Process *) FindTask(NULL);
+
+    for (ULONG n = MaxCli(); n > 0; --n)
+    {
+	if (FindCliProc(n) == self)
+	    return (LONG) n;
+    }
+
+    return 0;
+}
+
+/*
+ * Return TRUE if this process is a background CLI.
+ */
+    static int
+is_background_cli(void)
+{
+    struct CommandLineInterface *cli = Cli();
+
+    return cli != NULL && cli->cli_Background;
+}
+
     int
 mch_check_win(int argc, char **argv)
 {
@@ -510,16 +545,17 @@ mch_check_win(int argc, char **argv)
     }
 
     /*
-     * If we were not started from workbench, do not have a "-dev" argument and
-     * we have been started with an interactive window, use that window.
+     * If no device is specified, use interactive window, if there is one.
+     * Not when only the output is interactive in a background CLI ("run vim"):
+     * the shell that started it reads from the same window.
      */
-    if (argc != 0 && device == NULL && (IsInteractive(Input()) ||
-	IsInteractive(Output())))
+    if (device == NULL && (IsInteractive(Input()) ||
+	(IsInteractive(Output()) && !is_background_cli())))
 	return OK;
 
 #ifdef FEAT_GUI
     // The GUI doesn't need a window
-    if (argc != 0 && is_gui_args(argc, argv))
+    if (is_gui_args(argc, argv))
 	return FAIL;
 #endif
 
@@ -527,82 +563,96 @@ mch_check_win(int argc, char **argv)
 	device = "CON:////Vim/CLOSE";
 
     // Title can contain whitespace.
-    char_u *window = vim_strsave_escaped_ext((char_u *) device,
+    char_u *win = vim_strsave_escaped_ext((char_u *) device,
 	    (char_u *) "*\"", '*', FALSE);
 
-    /*
-     * Trampoline shell script pipes
-     */
-    struct Pipe *pipe_in = new_pipe(MODE_OLDFILE);
-    struct Pipe *pipe_out = new_pipe(MODE_NEWFILE);
+    if (win == NULL)
+	exit(RETURN_ERROR);
 
-    if (window == NULL || pipe_in == NULL || pipe_out == NULL)
+    /*
+     * Trampoline shell script pipe.
+     * Never abort the script, so that it always gets to the end.  With "-f" it
+     * sends CTRL-E to this process when Vim returns 0, and CTRL-F otherwise.
+     */
+    LONG cli = cli_number();
+    struct Pipe *pipe = NULL;
+
+    if (block && cli == 0)
+	goto fail;
+
+    pipe = new_pipe(MODE_NEWFILE);
+
+    if (pipe == NULL || puts_pipe(pipe, "failat 2147483647\n") < 0)
 	goto fail;
 
     /*
-     * Write command to output pipe.
+     * Write command to script.
      */
-    int narg = argc ? argc : ((struct WBStartup *) argv)->sm_NumArgs;
-
-    for (int i = 0; i < narg; ++i)
+    for (int i = 0; i < argc; ++i)
     {
-	const char *arg;
-
-	if (argc == 0)
-	{
-	    *IObuff = '\0';
-	    struct WBArg *wb_arg = &(((struct WBStartup *) argv)->sm_ArgList[i]);
-
-	    if (wb_arg->wa_Lock)
-		NameFromLock(wb_arg->wa_Lock, IObuff, IOSIZE);
-
-	    AddPart(IObuff, wb_arg->wa_Name, IOSIZE);
-	    arg = IObuff;
-	}
-	else
-	    arg = argv[i];
-
-	// Skip "-dev" option
-	if (strcmp(arg, "-dev") == 0)
+	if (strcmp(argv[i], "-dev") == 0)
 	{
 	    ++i;
 	    continue;
 	}
 
-	char_u *escaped = vim_strsave_escaped_ext((char_u *) arg,
-		(char_u *) "*\"", '*', FALSE);
+	if (strcmp(argv[i], "-f") == 0)
+	    continue;
 
-	if (escaped == NULL)
+	char_u *esc = vim_strsave_escaped_ext((char_u *) argv[i],
+	    (char_u *) "*\"", '*', FALSE);
+
+	if (esc == NULL)
 	    goto fail;
 
-	putf_pipe(pipe_out, "\"%s\" ", escaped);
-	vim_free(escaped);
+	int len = putf_pipe(pipe, "\"%s\" ", esc);
+
+	vim_free(esc);
+
+	if (len < 0)
+	    goto fail;
     }
 
-    if (block)
-	putf_pipe(pipe_out, "\necho $RC > %s NOLINE", pipe_in->name);
+    if (block && putf_pipe(pipe, "\nif $RC eq 0\nbreak %ld E\nelse\n"
+	"break %ld F\nendif", cli, cli) < 0)
+	goto fail;
 
-    puts_pipe(pipe_out, "\nendcli\n");
+    if (puts_pipe(pipe, "\nendcli\n") < 0)
+	goto fail;
 
-    vim_snprintf(IObuff, IOSIZE, "newcli <NIL: >NIL: WINDOW=\"%s\" FROM=%s", window, pipe_out->name);
+    vim_snprintf(IObuff, IOSIZE, "newcli <NIL: >NIL: WINDOW=\"%s\" FROM=%s",
+	win, pipe->name);
 
-    VIM_CLEAR(window);
-    free_pipe(pipe_out);
-    pipe_out = NULL;
+    VIM_CLEAR(win);
 
-    if (SystemTags(IObuff, SYS_UserShell, TRUE, TAG_DONE) == 0)
-    {
-	if (!block || getc_pipe(pipe_in) == '0')
-	{
-	    free_pipe(pipe_in);
-	    exit(RETURN_OK);
-	}
-    }
+    // The pipe keeps the script until the new CLI reads it.
+    free_pipe(pipe);
+    pipe = NULL;
+
+    ULONG sig = SIGBREAKF_CTRL_C|SIGBREAKF_CTRL_E|SIGBREAKF_CTRL_F;
+
+    SetSignal(0L, sig);
+
+    if (SystemTags(IObuff, SYS_UserShell, TRUE, TAG_DONE) != 0)
+	goto fail;
+
+    if (!block)
+	exit(RETURN_OK);
+
+    sig = Wait(sig);
+
+    if ((sig & SIGBREAKF_CTRL_F) != 0)
+	exit(RETURN_ERROR);
+
+    if ((sig & SIGBREAKF_CTRL_C) != 0)
+	exit(RETURN_WARN);
+
+    exit(RETURN_OK);
 
 fail:
-    vim_free(window);
-    free_pipe(pipe_out);
-    free_pipe(pipe_in);
+    vim_free(win);
+    free_pipe(pipe);
+
     exit(RETURN_ERROR);
 
     // NOTREACHED
@@ -1392,26 +1442,39 @@ mch_calc_cell_size(struct cellsize *cs_out)
 mch_call_shell_pipe(char_u *cmd, int options)
 {
     if (options & (SHELL_SILENT | SHELL_FILTER))
-    {
 	return SystemTags((UBYTE *)cmd, TAG_DONE);
+
+    int retval = -1;
+    struct Pipe *pipe = new_pipe(MODE_NEWFILE);
+
+    if (pipe == NULL)
+	return retval;
+
+    // Open the read end before the command starts.  If the command ends first
+    // without output, AROS discards the empty pipe.
+    struct Pipe *output = dup_pipe(pipe, MODE_OLDFILE);
+
+    if (output == NULL)
+    {
+	free_pipe(pipe);
+	return retval;
     }
 
-    int	retval = 0;
-    struct Pipe *out = new_pipe(MODE_OLDFILE);
+    BPTR nil = Open("NIL:", MODE_OLDFILE);
 
-    if (out != NULL)
+    if (nil != (BPTR) NULL)
     {
-	BPTR fh = Open(out->name, MODE_NEWFILE);
-
-	if (fh != (BPTR) NULL)
+	if (SystemTags((UBYTE *) cmd, SYS_Input, nil, SYS_Output,
+	    pipe->handle, SYS_Asynch, TRUE, TAG_DONE) != -1)
 	{
+	    // No longer owned by this process
+	    pipe->handle = (BPTR) NULL;
+
+	    retval = 0;
 	    screenclear();
 
-	    retval = SystemTags((UBYTE *)cmd, SYS_Output, fh, TAG_DONE);
-	    Close(fh);
-
-	    for (int n = read_pipe(out, (char *) IObuff, IOSIZE - 1); n > 0;
-		 n = read_pipe(out, (char *) IObuff, IOSIZE - 1))
+	    for (int n = read_pipe(output, (char *) IObuff, IOSIZE - 1);
+		 n > 0; n = read_pipe(output, (char *) IObuff, IOSIZE - 1))
 	    {
 		IObuff[n] = NUL;
 		msg_puts(IObuff);
@@ -1420,10 +1483,14 @@ mch_call_shell_pipe(char_u *cmd, int options)
 	    out_flush();
 	}
 	else
-	    semsg(_(e_cannot_open_str), out->name);
-
-	free_pipe(out);
+	{
+	    // Still owned by this process
+	    Close(nil);
+	}
     }
+
+    free_pipe(output);
+    free_pipe(pipe);
 
     return retval;
 }

@@ -115,12 +115,12 @@ main
     argc = get_cmd_argsW(&argv);
 #  endif
 
-#ifdef AMIGA
+#  ifdef AMIGA
     /*
      * Parse Workbench arguments if necessary.
      */
     argc = get_cmd_argsA(argc, &argv);
-#endif
+#  endif
 
     // Many variables are in "params" so that we can pass them to invoked
     // functions without a lot of arguments.  "argc" and "argv" are also
