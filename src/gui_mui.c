@@ -210,9 +210,7 @@ CLASS_DEF(VimCon)
     struct RastPort rp;
     struct MUI_EventHandlerNode event;
     struct MUI_InputHandlerNode ticker;
-#ifdef MUIVIM_FEAT_TIMEOUT
     struct MUI_InputHandlerNode timeout;
-#endif
 #ifdef MUIVIM_FEAT_PENS
     struct ColorMap *cm;
     int pens;
@@ -221,9 +219,7 @@ CLASS_DEF(VimCon)
 };
 #define MUIV_VimCon_State_Idle       (1 << 0)
 #define MUIV_VimCon_State_Yield      (1 << 1)
-#ifdef MUIVIM_FEAT_TIMEOUT
-# define MUIV_VimCon_State_Timeout   (1 << 2)
-#endif
+#define MUIV_VimCon_State_Timeout    (1 << 2)
 #define MUIV_VimCon_State_Reset      (1 << 3)
 #define MUIV_VimCon_State_Unknown    (0)
 //------------------------------------------------------------------------------
@@ -726,7 +722,6 @@ METHOD0(VimCon, Ticker)
     return TRUE;
 }
 
-#ifdef MUIVIM_FEAT_TIMEOUT
 //------------------------------------------------------------------------------
 // VimConTimeout - Timeout handler
 // Input:          -
@@ -740,39 +735,39 @@ METHOD0(VimCon, Timeout)
 }
 
 //------------------------------------------------------------------------------
-// VimConSetTimeout - Set time (in ms) until next timeout
+// VimConSetTimeout - Start a new timeout or stop the current one
 // Input:             Timeout - Number of ms until the next timeout or 0.
 //                              A value of 0 will disable timeouts.
-// Return:            TRUE if state changed, FALSE otherwise
+// Return:            TRUE
 //------------------------------------------------------------------------------
 METHOD(VimCon, SetTimeout, Timeout)
 {
-    // Only act if old timeout != new timout
-    if(unlikely(my->timeout.ihn_Millis == msg->Timeout))
-    {
-        return FALSE;
-    }
-
-    // If old timeout exists, remove it
-    if(unlikely(my->timeout.ihn_Millis))
+    // Remove the old timer.  Without a bitmap we're not set up and have no
+    // application, cleanup removed the timer and setup will add it again.
+    if(my->timeout.ihn_Millis && my->bm)
     {
         DoMethod(_app(me), MUIM_Application_RemInputHandler, &my->timeout);
-        my->timeout.ihn_Millis = 0;
     }
 
-    // Ignore a timeout of 0.
-    if(unlikely(!msg->Timeout))
+    my->timeout.ihn_Millis = 0;
+    my->state &= ~MUIV_VimCon_State_Timeout;
+
+    if(!msg->Timeout)
     {
         return TRUE;
     }
 
-    // Install new handler
-    my->timeout.ihn_Millis = (UWORD) msg->Timeout;
-    DoMethod(_app(me), MUIM_Application_AddInputHandler, &my->timeout);
+    // At most 65535 ms, Vim waits again when the time isn't up.
+    my->timeout.ihn_Millis = msg->Timeout > 0xffff ? 0xffff :
+        (UWORD) msg->Timeout;
+
+    if(my->bm)
+    {
+        DoMethod(_app(me), MUIM_Application_AddInputHandler, &my->timeout);
+    }
 
     return TRUE;
 }
-#endif
 
 //------------------------------------------------------------------------------
 // VimConDirty - Tag rectangular part of raster port as dirty
@@ -1183,12 +1178,10 @@ MUIDSP IPTR VimConNew(Class *cls, Object *obj, struct opSet *msg)
     my->cm = NULL;
     my->pens = 0;
 #endif
-#ifdef MUIVIM_FEAT_TIMEOUT
     my->timeout.ihn_Object = obj;
     my->timeout.ihn_Millis = 0;
     my->timeout.ihn_Flags = MUIIHNF_TIMER;
     my->timeout.ihn_Method = M_ID(VimCon, Timeout);
-#endif
     my->ticker.ihn_Object = obj;
     my->ticker.ihn_Flags = MUIIHNF_TIMER;
     my->ticker.ihn_Method = M_ID(VimCon, Ticker);
@@ -1305,13 +1298,11 @@ MUIDSP IPTR VimConSetup(Class *cls, Object *obj, struct MUI_RenderInfo *msg)
     // Install the main event handler
     DoMethod(_win(obj), MUIM_Window_AddEventHandler, &my->event);
 
-#ifdef MUIVIM_FEAT_TIMEOUT
     // Install timeout timer if previously present
     if(unlikely(my->timeout.ihn_Millis))
     {
         DoMethod(_app(obj), MUIM_Application_AddInputHandler, &my->timeout);
     }
-#endif
 
     // Clear Vim blocker
     my->block = FALSE;
@@ -1334,13 +1325,11 @@ MUIDSP IPTR VimConCleanup(Class *cls, Object *obj, Msg msg)
 {
     struct VimConData *my = INST_DATA(cls,obj);
 
-#ifdef MUIVIM_FEAT_TIMEOUT
     // Remove timeout timer if present
     if(unlikely(my->timeout.ihn_Millis))
     {
         DoMethod(_app(obj), MUIM_Application_RemInputHandler, &my->timeout);
     }
-#endif
     // Remove cursor blink timer if present
     if(likely(my->blink))
     {
@@ -1832,14 +1821,12 @@ METHOD0(VimCon, GetState)
         return MUIV_VimCon_State_Yield;
     }
 
-#ifdef MUIVIM_FEAT_TIMEOUT
     // Timeout takes precedence over nothing
     if(unlikely(my->state & MUIV_VimCon_State_Timeout))
     {
         my->state = MUIV_VimCon_State_Idle;
         return MUIV_VimCon_State_Timeout;
     }
-#endif
 
     kmsg(_(e_interrupted));
     return MUIV_VimCon_State_Unknown;
@@ -2106,16 +2093,12 @@ DISPATCH(VimCon)
         case M_ID(VimCon, SetFgColor): return M_FN(VimCon, SetFgColor);
         case M_ID(VimCon, SetBgColor): return M_FN(VimCon, SetBgColor);
         case M_ID(VimCon, SetBlinking): return M_FN(VimCon, SetBlinking);
-#ifdef MUIVIM_FEAT_TIMEOUT
         case M_ID(VimCon, SetTimeout): return M_FN(VimCon, SetTimeout);
-#endif
         case M_ID(VimCon, SetTitle): return M_FN(VimCon, SetTitle);
         case M_ID(VimCon, StartBlink): return M_FN0(VimCon, StartBlink);
         case M_ID(VimCon, StopBlink): return M_FN0(VimCon, StopBlink);
         case M_ID(VimCon, Ticker): return M_FN0(VimCon, Ticker);
-#ifdef MUIVIM_FEAT_TIMEOUT
         case M_ID(VimCon, Timeout): return M_FN0(VimCon, Timeout);
-#endif
         //----------------------------------------------------------------------
         // Fallthrough
         //----------------------------------------------------------------------
@@ -3236,29 +3219,27 @@ void gui_mch_update(void)
 // GUI input routine called by gui_wait_for_chars().  Waits for a character
 // from the keyboard.
 //
-//  wtime == -1       Wait forever.
-//  wtime == 0        This should never happen.
+//  wtime < 0         Wait forever.
+//  wtime == 0        Don't wait, only handle what MUI has pending.
 //  wtime > 0         Wait wtime milliseconds for a character.
 //
 // Returns OK if a character was found to be available within the given time,
 // or FAIL otherwise.
 //------------------------------------------------------------------------------
-#ifdef MUIVIM_FEAT_TIMEOUT
 int gui_mch_wait_for_chars(int wtime)
-    // Don't enable timeouts for now, it might cause problems in the MUI message
-    // loop. Passing the control over to Vim at any time is not safe.
-    #warning Timeout support will cause MUI message loop problems
-    (void) DoMethod(Con, M_ID(VimCon, SetTimeout),
-        (IPTR) (wtime > 0 ? wtime : 0));
-#else
-int gui_mch_wait_for_chars(int wtime UNUSED)
-#endif
 {
     // Assume that we're idling.
     int state = MUIV_VimCon_State_Idle;
 
     // Commit pending menu changes before handing control over to MUI.
     gui_mui_menu_change(FALSE);
+
+    // Wake up after wtime milliseconds.  The timer only sets a flag that
+    // GetState returns, Vim isn't called from the MUI message loop.
+    if(wtime > 0)
+    {
+        (void) DoMethod(Con, M_ID(VimCon, SetTimeout), (IPTR) wtime);
+    }
 
     // The signals received by Wait(), MUI needs them in the next NewInput.
     IPTR sig = 0;
@@ -3278,7 +3259,7 @@ int gui_mch_wait_for_chars(int wtime UNUSED)
         // Stop when MUI gave Vim something to do, before waiting for more.
         state = DoMethod(Con, M_ID(VimCon, GetState));
 
-        if(state != MUIV_VimCon_State_Idle)
+        if(state != MUIV_VimCon_State_Idle || wtime == 0)
         {
             break;
         }
@@ -3294,6 +3275,12 @@ int gui_mch_wait_for_chars(int wtime UNUSED)
                 getout_preserve_modified(0);
             }
         }
+    }
+
+    // The timer repeats until it's removed.
+    if(wtime > 0)
+    {
+        (void) DoMethod(Con, M_ID(VimCon, SetTimeout), (IPTR) 0);
     }
 
     // Timeout or yield.
