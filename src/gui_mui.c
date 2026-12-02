@@ -3260,10 +3260,16 @@ void gui_mch_setmouse(int x UNUSED, int y UNUSED)
 }
 
 //------------------------------------------------------------------------------
-// gui_mch_update - Not supported (not needed)
+// gui_mch_update - Called by ui_breakcheck() while Vim is busy.  Control isn't
+//                  handed over to MUI here, only check for a break signal,
+//                  like mch_breakcheck() does in console mode.
 //------------------------------------------------------------------------------
 void gui_mch_update(void)
 {
+    if(SetSignal(0L, SIGBREAKF_CTRL_C) & SIGBREAKF_CTRL_C)
+    {
+        got_int = TRUE;
+    }
 }
 
 //------------------------------------------------------------------------------
