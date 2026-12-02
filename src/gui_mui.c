@@ -185,7 +185,7 @@ MUIDSP IPTR C ## F(Object *me UNUSED, struct C ## Data *my UNUSED)
 
 //------------------------------------------------------------------------------
 //------------------------------------------------------------------------------
-static Object *App, *Con, *Mnu, *Tlb, *Lsg, *Bsg, *Rsg;
+static Object *App, *Win, *Con, *Mnu, *Tlb, *Lsg, *Bsg, *Rsg;
 static void gui_mui_menu_change(int begin);
 
 //------------------------------------------------------------------------------
@@ -459,7 +459,7 @@ METHOD(VimCon, AppMessage, Message)
     {
         // Vim will sometimes try to interact with the user when handling drops.
         // Activate window to save one annoying mouse click.
-        set(_win(me), MUIA_Window_Activate, TRUE);
+        set(Win, MUIA_Window_Activate, TRUE);
         gui_handle_drop(x, y, 0, fnames, nfiles);
     }
     else
@@ -522,7 +522,7 @@ METHOD0(VimCon, AboutMUI)
 //------------------------------------------------------------------------------
 METHOD0(VimCon, Clear)
 {
-    if(unlikely(!my->width || !my->height))
+    if(unlikely(!my->bm || !my->width || !my->height))
     {
         return FALSE;
     }
@@ -552,9 +552,10 @@ METHOD0(VimCon, MUISettings)
 //------------------------------------------------------------------------------
 METHOD0(VimCon, StartBlink)
 {
-    // Nothing to do if enabled or any of the delays (wait, on, off) are 0.
-    if(unlikely(my->block || my->blink || !my->cursor[0] || !my->cursor[1] ||
-        !my->cursor[2]))
+    // Nothing to do if not set up, enabled or any of the delays (wait, on,
+    // off) are 0.
+    if(unlikely(my->block || !my->bm || my->blink || !my->cursor[0] ||
+        !my->cursor[1] || !my->cursor[2]))
     {
         return FALSE;
     }
@@ -604,7 +605,7 @@ METHOD(VimCon, Browse, Title, Drawer)
     }
 
     // Go to sleep and show requester.
-    set(_app(me), MUIA_Application_Sleep, TRUE);
+    set(App, MUIA_Application_Sleep, TRUE);
 
     if(likely(MUI_AslRequestTags(req,TAG_DONE) && req->fr_File))
     {
@@ -623,7 +624,7 @@ METHOD(VimCon, Browse, Title, Drawer)
     }
 
     // Free memory and wake up.
-    set(_app(me), MUIA_Application_Sleep, FALSE);
+    set(App, MUIA_Application_Sleep, FALSE);
     MUI_FreeAslRequest(req);
     return (IPTR) res;
 }
@@ -663,7 +664,7 @@ METHOD(VimCon, SetTitle, Title)
         return FALSE;
     }
 
-    set(_win(me), MUIA_Window_Title, msg->Title);
+    set(Win, MUIA_Window_Title, msg->Title);
     return TRUE;
 }
 
@@ -742,11 +743,11 @@ METHOD0(VimCon, Timeout)
 //------------------------------------------------------------------------------
 METHOD(VimCon, SetTimeout, Timeout)
 {
-    // Remove the old timer.  Without a bitmap we're not set up and have no
-    // application, cleanup removed the timer and setup will add it again.
-    if(my->timeout.ihn_Millis && my->bm)
+    // The timer belongs to the application, not to the window, so that
+    // timeouts work while the window is closed (iconified).
+    if(my->timeout.ihn_Millis)
     {
-        DoMethod(_app(me), MUIM_Application_RemInputHandler, &my->timeout);
+        DoMethod(App, MUIM_Application_RemInputHandler, &my->timeout);
     }
 
     my->timeout.ihn_Millis = 0;
@@ -761,11 +762,7 @@ METHOD(VimCon, SetTimeout, Timeout)
     my->timeout.ihn_Millis = msg->Timeout > 0xffff ? 0xffff :
         (UWORD) msg->Timeout;
 
-    if(my->bm)
-    {
-        DoMethod(_app(me), MUIM_Application_AddInputHandler, &my->timeout);
-    }
-
+    DoMethod(App, MUIM_Application_AddInputHandler, &my->timeout);
     return TRUE;
 }
 
@@ -850,6 +847,12 @@ MUIDSP void VimConClean(struct VimConData *my)
 //------------------------------------------------------------------------------
 METHOD(VimCon, DrawHollowCursor, Row, Col, Color)
 {
+    // Not set up (iconified), nothing to draw into.
+    if(unlikely(!my->bm))
+    {
+        return FALSE;
+    }
+
     int x1 = msg->Col * my->xdelta, y1 = msg->Row * my->ydelta,
         x2 = x1 + my->xdelta - my->space, y2 = y1 + my->ydelta;
 
@@ -877,6 +880,12 @@ METHOD(VimCon, DrawHollowCursor, Row, Col, Color)
 //------------------------------------------------------------------------------
 METHOD(VimCon, DrawPartCursor, Row, Col, Width, Height, Color)
 {
+    // Not set up (iconified), nothing to draw into.
+    if(unlikely(!my->bm))
+    {
+        return FALSE;
+    }
+
     int x = msg->Col * my->xdelta, xs = msg->Width,
         y = msg->Row * my->ydelta + my->ydelta - msg->Height,
         ys = msg->Height - my->space;
@@ -901,6 +910,12 @@ METHOD(VimCon, DrawPartCursor, Row, Col, Width, Height, Color)
 //------------------------------------------------------------------------------
 METHOD(VimCon, InvertRect, Row, Col, Rows, Cols)
 {
+    // Not set up (iconified), nothing to draw into.
+    if(unlikely(!my->bm))
+    {
+        return FALSE;
+    }
+
     int x = msg->Col * my->xdelta, xs = my->xdelta * msg->Cols,
         y = msg->Row * my->ydelta, ys = my->ydelta * msg->Rows;
 
@@ -925,6 +940,12 @@ METHOD(VimCon, InvertRect, Row, Col, Rows, Cols)
 //------------------------------------------------------------------------------
 METHOD(VimCon, FillBlock, Row1, Col1, Row2, Col2, Color)
 {
+    // Not set up (iconified), nothing to draw into.
+    if(unlikely(!my->bm))
+    {
+        return FALSE;
+    }
+
     int x = msg->Col1 * my->xdelta, xs = my->xdelta * (msg->Col2 + 1) - x,
         y = msg->Row1 * my->ydelta, ys = my->ydelta * (msg->Row2 + 1) - y;
 
@@ -962,6 +983,12 @@ METHOD(VimCon, FillBlock, Row1, Col1, Row2, Col2, Color)
 //------------------------------------------------------------------------------
 METHOD(VimCon, DeleteLines, Row, Lines, RegLeft, RegRight, RegBottom, Color)
 {
+    // Not set up (iconified), nothing to draw into.
+    if(unlikely(!my->bm))
+    {
+        return FALSE;
+    }
+
     int n = (int) msg->Lines;
 
     if(unlikely(!n))
@@ -1090,6 +1117,12 @@ METHOD(VimCon, SetBgColor, Color)
 //------------------------------------------------------------------------------
 METHOD(VimCon, DrawString, Row, Col, Str, Len, Flags)
 {
+    // Not set up (iconified), nothing to draw into.
+    if(unlikely(!my->bm))
+    {
+        return FALSE;
+    }
+
     static IPTR flags;
 
     if(unlikely(flags != msg->Flags))
@@ -1301,12 +1334,6 @@ MUIDSP IPTR VimConSetup(Class *cls, Object *obj, struct MUI_RenderInfo *msg)
     // Install the main event handler
     DoMethod(_win(obj), MUIM_Window_AddEventHandler, &my->event);
 
-    // Install timeout timer if previously present
-    if(unlikely(my->timeout.ihn_Millis))
-    {
-        DoMethod(_app(obj), MUIM_Application_AddInputHandler, &my->timeout);
-    }
-
     // Clear Vim blocker
     my->block = FALSE;
 
@@ -1328,11 +1355,6 @@ MUIDSP IPTR VimConCleanup(Class *cls, Object *obj, Msg msg)
 {
     struct VimConData *my = INST_DATA(cls,obj);
 
-    // Remove timeout timer if present
-    if(unlikely(my->timeout.ihn_Millis))
-    {
-        DoMethod(_app(obj), MUIM_Application_RemInputHandler, &my->timeout);
-    }
     // Remove cursor blink timer if present
     if(likely(my->blink))
     {
@@ -1765,6 +1787,22 @@ MUIDSP IPTR VimConDraw(Class *cls, Object *obj, struct MUIP_Draw *msg)
 }
 
 //------------------------------------------------------------------------------
+// VimConFlush - Show what Vim has drawn
+// Input:        -
+// Return:       TRUE if anything could be shown, FALSE otherwise
+//------------------------------------------------------------------------------
+METHOD0(VimCon, Flush)
+{
+    if(unlikely(!my->bm))
+    {
+        return FALSE;
+    }
+
+    MUI_Redraw(me, MADF_DRAWUPDATE);
+    return TRUE;
+}
+
+//------------------------------------------------------------------------------
 // VimConCallback - Vim menu / button type callback method
 // Input:           VimMenuPtr - Vim menuitem pointer
 // Return:          TRUE on successful invocation of callback, FALSE otherwise
@@ -1808,17 +1846,23 @@ METHOD0(VimCon, GetState)
     if(unlikely(my->state & MUIV_VimCon_State_Reset))
     {
         my->state &= ~MUIV_VimCon_State_Reset;
-        gui_resize_shell(my->width, my->height);
 
-        if(unlikely(my->fresh && my->width && my->height))
+        // Closed again (iconified) before we got here, setup and show will
+        // set Reset again.
+        if(likely(my->bm))
         {
-            my->fresh = FALSE;
-            VimConFill(my, 0, 0, my->width, my->height, gui.back_pixel);
-            VimConDirty(my, 0, 0, my->width - 1, my->height - 1);
-            gui_redraw(0, 0, my->width, my->height);
-        }
+            gui_resize_shell(my->width, my->height);
 
-        MUI_Redraw(me, MADF_DRAWUPDATE);
+            if(unlikely(my->fresh && my->width && my->height))
+            {
+                my->fresh = FALSE;
+                VimConFill(my, 0, 0, my->width, my->height, gui.back_pixel);
+                VimConDirty(my, 0, 0, my->width - 1, my->height - 1);
+                gui_redraw(0, 0, my->width, my->height);
+            }
+
+            MUI_Redraw(me, MADF_DRAWUPDATE);
+        }
     }
 
     // Can't idle and X at the same time
@@ -2091,6 +2135,7 @@ DISPATCH(VimCon)
         case M_ID(VimCon, DrawPartCursor): return M_FN(VimCon, DrawPartCursor);
         case M_ID(VimCon, DrawString): return M_FN(VimCon, DrawString);
         case M_ID(VimCon, FillBlock): return M_FN(VimCon, FillBlock);
+        case M_ID(VimCon, Flush): return M_FN0(VimCon, Flush);
         case M_ID(VimCon, GetScreenDim): return M_FN(VimCon, GetScreenDim);
         case M_ID(VimCon, Yield): return M_FN0(VimCon, Yield);
         case M_ID(VimCon, GetState): return M_FN0(VimCon, GetState);
@@ -3030,7 +3075,7 @@ DISPATCH_END
 //------------------------------------------------------------------------------
 void gui_mch_set_foreground()
 {
-    (void) DoMethod(_win(Con), MUIM_Window_ToFront);
+    (void) DoMethod(Win, MUIM_Window_ToFront);
 }
 
 //------------------------------------------------------------------------------
@@ -3061,8 +3106,8 @@ void gui_mch_free_font(GuiFont font UNUSED)
 //------------------------------------------------------------------------------
 int gui_mch_get_winpos(int *x, int *y)
 {
-    if(unlikely(!GetAttr(MUIA_Window_TopEdge, _win(Con), (IPTR *) x) ||
-        !GetAttr(MUIA_Window_LeftEdge, _win(Con), (IPTR *) y)))
+    if(unlikely(!GetAttr(MUIA_Window_TopEdge, Win, (IPTR *) x) ||
+        !GetAttr(MUIA_Window_LeftEdge, Win, (IPTR *) y)))
     {
         return FAIL;
     }
@@ -3257,7 +3302,7 @@ int gui_mch_wait_for_chars(int wtime)
     for(;;)
     {
         // Pass control over to MUI.
-        if(unlikely(DoMethod(_app(Con), MUIM_Application_NewInput, &sig) ==
+        if(unlikely(DoMethod(App, MUIM_Application_NewInput, &sig) ==
             (IPTR) MUIV_Application_ReturnID_Quit))
         {
             // Quit.
@@ -3345,11 +3390,11 @@ void gui_mch_toggle_tearoffs(int enable UNUSED)
 }
 
 //------------------------------------------------------------------------------
-// gui_mch_flush - Not supported (not needed)
+// gui_mch_flush - Show what Vim has drawn
 //------------------------------------------------------------------------------
 void gui_mch_flush(void)
 {
-    MUI_Redraw(Con, MADF_DRAWUPDATE);
+    (void) DoMethod(Con, M_ID(VimCon, Flush));
 }
 
 //------------------------------------------------------------------------------
@@ -3479,7 +3524,7 @@ static int gui_os3_init(void)
 //------------------------------------------------------------------------------
 int gui_mch_init(void)
 {
-    Object *Win, *Set = NULL, *Abo = NULL;
+    Object *Set = NULL, *Abo = NULL;
 #ifdef __amigaos4__
     if(unlikely(!gui_os4_init()))
     {
@@ -3713,8 +3758,9 @@ void gui_mch_exit(int rc UNUSED)
         IPTR icon = 0;
         get(App, MUIA_Application_DiskObject, &icon);
 
-        // Close window and destroy app
-        set(_win(Con), MUIA_Window_Open, FALSE);
+        // Stop the timeout timer, close window and destroy app
+        (void) DoMethod(Con, M_ID(VimCon, SetTimeout), (IPTR) 0);
+        set(Win, MUIA_Window_Open, FALSE);
         MUI_DisposeObject(App);
 
         // Free icon resources, MUI won't do this
