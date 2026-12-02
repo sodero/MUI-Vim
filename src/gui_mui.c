@@ -205,7 +205,7 @@ CLASS_DEF(VimCon)
 {
     int cursor[3];
     int block, state, blink, xdelta, ydelta, space, xd1, yd1, xd2, yd2, width,
-        height, left, right, top, bottom;
+        height, left, right, top, bottom, fresh;
     struct BitMap *bm;
     struct RastPort rp;
     struct MUI_EventHandlerNode event;
@@ -1173,7 +1173,7 @@ MUIDSP IPTR VimConNew(Class *cls, Object *obj, struct opSet *msg)
     my->block = FALSE;
     my->blink = my->space = my->width =
     my->height = my->left = my->right =
-    my->top = my->bottom = 0;
+    my->top = my->bottom = my->fresh = 0;
 #ifdef MUIVIM_FEAT_PENS
     my->cm = NULL;
     my->pens = 0;
@@ -1234,6 +1234,9 @@ MUIDSP IPTR VimConSetupBitmap(Class *cls, Object *obj)
         kmsg(_(e_out_of_memory));
         return FALSE;
     }
+
+    // The new buffer is empty, Vim must repaint all of it.
+    my->fresh = TRUE;
 
     // Initial RP settings
     InitRastPort(&my->rp);
@@ -1799,19 +1802,29 @@ METHOD0(VimCon, Yield)
 //------------------------------------------------------------------------------
 METHOD0(VimCon, GetState)
 {
+    // The window was shown or resized.  Let Vim know our size, it redraws
+    // if the number of rows or columns changed.  A new off screen buffer is
+    // empty, repaint all of it.
+    if(unlikely(my->state & MUIV_VimCon_State_Reset))
+    {
+        my->state &= ~MUIV_VimCon_State_Reset;
+        gui_resize_shell(my->width, my->height);
+
+        if(unlikely(my->fresh && my->width && my->height))
+        {
+            my->fresh = FALSE;
+            VimConFill(my, 0, 0, my->width, my->height, gui.back_pixel);
+            VimConDirty(my, 0, 0, my->width - 1, my->height - 1);
+            gui_redraw(0, 0, my->width, my->height);
+        }
+
+        MUI_Redraw(me, MADF_DRAWUPDATE);
+    }
+
     // Can't idle and X at the same time
     if(likely(my->state == MUIV_VimCon_State_Idle))
     {
         return MUIV_VimCon_State_Idle;
-    }
-
-    // Reset terminal and let Vim know our size.
-    if(unlikely(my->state & MUIV_VimCon_State_Reset))
-    {
-        my->state = MUIV_VimCon_State_Idle;
-        gui_resize_shell(my->width, my->height);
-        add_to_input_buf("\f", 1);
-        return MUIV_VimCon_State_Yield;
     }
 
     // Yields take precendence over timeouts
