@@ -719,6 +719,40 @@ METHOD(VimCon, SetShellSize, Width, Height, Direction)
 }
 
 //------------------------------------------------------------------------------
+// VimConSetWinPos - Move the window
+// Input:            X - Left edge
+//                   Y - Top edge
+// Return:           TRUE if the window was moved, FALSE otherwise
+//------------------------------------------------------------------------------
+METHOD(VimCon, SetWinPos, X, Y)
+{
+    // Not set up (iconified), nothing to move.
+    if(unlikely(!my->bm))
+    {
+        return FALSE;
+    }
+
+    struct Window *w = _window(me);
+    struct Screen *s = w->WScreen;
+    LONG x = (LONG) msg->X, y = (LONG) msg->Y;
+
+    // Keep all of the window on the screen.
+    x = x + w->Width > s->Width ? s->Width - w->Width : x;
+    y = y + w->Height > s->Height ? s->Height - w->Height : y;
+    x = x < 0 ? 0 : x;
+    y = y < 0 ? 0 : y;
+
+    if(x == w->LeftEdge && y == w->TopEdge)
+    {
+        return FALSE;
+    }
+
+    // Relative, it doesn't undo a size change that's still pending.
+    MoveWindow(w, x - w->LeftEdge, y - w->TopEdge);
+    return TRUE;
+}
+
+//------------------------------------------------------------------------------
 // VimConSetTitle - Set window title
 // Input:           Title - Window title
 // Return:          TRUE on success, FALSE otherwise
@@ -2255,6 +2289,7 @@ DISPATCH(VimCon)
         case M_ID(VimCon, Focus): return M_FN(VimCon, Focus);
         case M_ID(VimCon, GetScreenDim): return M_FN(VimCon, GetScreenDim);
         case M_ID(VimCon, SetShellSize): return M_FN(VimCon, SetShellSize);
+        case M_ID(VimCon, SetWinPos): return M_FN(VimCon, SetWinPos);
         case M_ID(VimCon, Yield): return M_FN0(VimCon, Yield);
         case M_ID(VimCon, GetState): return M_FN0(VimCon, GetState);
         case M_ID(VimCon, IconState): return M_FN(VimCon, IconState);
@@ -3241,10 +3276,11 @@ int gui_mch_get_winpos(int *x, int *y)
 }
 
 //------------------------------------------------------------------------------
-// gui_mch_set_winpos - Not supported
+// gui_mch_set_winpos
 //------------------------------------------------------------------------------
-void gui_mch_set_winpos(int x UNUSED, int y UNUSED)
+void gui_mch_set_winpos(int x, int y)
 {
+    (void) DoMethod(Con, M_ID(VimCon, SetWinPos), (IPTR) x, (IPTR) y);
 }
 
 //------------------------------------------------------------------------------
@@ -3772,6 +3808,11 @@ int gui_mch_init(void)
             (IPTR) MUIA_Window_ScreenTitle, (IPTR) vs,
             (IPTR) MUIA_Window_ID,
                 (IPTR) MAKE_ID('W','D','L','A'),
+            // Where :winpos in the vimrc or gvimrc put it, if anywhere.
+            (IPTR) MUIA_Window_LeftEdge, (IPTR) (gui_win_x >= 0 ? gui_win_x :
+                MUIV_Window_LeftEdge_Centered),
+            (IPTR) MUIA_Window_TopEdge, (IPTR) (gui_win_y >= 0 ? gui_win_y :
+                MUIV_Window_TopEdge_Centered),
             (IPTR) MUIA_Window_AppWindow, (IPTR) TRUE,
             (IPTR) MUIA_Window_DisableKeys, (IPTR) 0xffffffff,
             (IPTR) MUIA_Window_RootObject,
