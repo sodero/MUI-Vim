@@ -778,7 +778,10 @@ METHOD0(VimCon, Ticker)
     // Only on (2) or off (1) here.
     if(unlikely(my->blink < 1 || my->blink > 2))
     {
-        kmsg(_(e_interrupted));
+        // Stop, or we'll be back on the next tick.
+        DoMethod(_app(me), MUIM_Application_RemInputHandler, &my->ticker);
+        my->blink = 0;
+        internal_error("VimConTicker()");
         return FALSE;
     }
 
@@ -2013,7 +2016,7 @@ METHOD0(VimCon, GetState)
         return MUIV_VimCon_State_Timeout;
     }
 
-    kmsg(_(e_interrupted));
+    internal_error("VimConGetState()");
     return MUIV_VimCon_State_Unknown;
 }
 
@@ -2358,7 +2361,6 @@ METHOD(VimToolbar, AddButton, ID, Icon)
                 (IPTR) FALSE, (IPTR) Con, (IPTR) 2,
                 (IPTR) M_ID(VimCon, Callback), (IPTR) msg->ID);
 #endif
-
             // Save the Vim menu item pointer as the parent class of the button.
             // Used to translate from menu item to MUI button ID.
             b->_class = (struct IClass *) msg->ID;
@@ -2368,8 +2370,7 @@ METHOD(VimToolbar, AddButton, ID, Icon)
         b++;
     }
 
-    // Could not find a match.
-    kmsg(_(e_interrupted));
+    // No button for this item.
     return FALSE;
 }
 
