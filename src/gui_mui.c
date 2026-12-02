@@ -3106,12 +3106,18 @@ void gui_mch_free_font(GuiFont font UNUSED)
 //------------------------------------------------------------------------------
 int gui_mch_get_winpos(int *x, int *y)
 {
-    if(unlikely(!GetAttr(MUIA_Window_TopEdge, Win, (IPTR *) x) ||
-        !GetAttr(MUIA_Window_LeftEdge, Win, (IPTR *) y)))
+    struct Window *w = NULL;
+
+    // NULL while the window is closed (iconified).
+    get(Win, MUIA_Window_Window, &w);
+
+    if(unlikely(!w))
     {
         return FAIL;
     }
 
+    *x = w->LeftEdge;
+    *y = w->TopEdge;
     return OK;
 }
 
