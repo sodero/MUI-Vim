@@ -59,20 +59,6 @@ static char version[] __attribute__((used)) =
 #endif
     ;
 
-#ifdef __amigaos4__
-# define KPrintF DebugPrintF
-#endif
-#ifdef __AROS__
-# ifndef KPrintF
-#  define KPrintF kprintf
-# endif
-#endif
-#define kmsg(E) KPrintF((CONST_STRPTR) "%s (%s:%d)\n", E, __func__, __LINE__);
-#define HERE \
-do { static int c; KPrintF("%s[%ld]:%ld\n",__func__,__LINE__,++c); } while(0)
-
-
-
     void
 win_resize_on(void)
 {
@@ -971,21 +957,12 @@ mch_getperm(char_u *name)
     struct FileInfoBlock    *fib;
     long		    retval = -1;
 
-//    KPrintF("permname:%s\n", name);
-
     fib = new_fib(name);
-
- //   KPrintF("fib:%p\n", fib);
-
     if (fib == NULL)
 	return -1;
 
     retval = fib->fib_Protection;
-
-  //  KPrintF("retval:%ld\n", retval);
-
     free_fib(fib);
-
     return retval;
 }
 
