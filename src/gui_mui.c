@@ -1336,14 +1336,9 @@ MUIDSP IPTR VimConNew(Class *cls, Object *obj, struct opSet *msg)
 //------------------------------------------------------------------------------
 MUIDSP IPTR VimConSetupBitmap(Class *cls, Object *obj)
 {
-    struct Screen *scr = LockPubScreen(NULL);
-
-    // The window doesn't open, gui_mch_init() reports it.
-    if(unlikely(!scr))
-    {
-        return FALSE;
-    }
-
+    // The screen the window opens on, which isn't necessarily the default
+    // public screen.  The pens are from there too.
+    struct Screen *scr = _screen(obj);
     struct VimConData *my = INST_DATA(cls,obj);
 
     my->bm = (struct BitMap *) AllocBitMap
@@ -1358,8 +1353,6 @@ MUIDSP IPTR VimConSetupBitmap(Class *cls, Object *obj)
         NULL
 #endif
         );
-
-    UnlockPubScreen(NULL, scr);
 
     // The window doesn't open, gui_mch_init() reports it.
     if(unlikely(!my->bm))
