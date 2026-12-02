@@ -118,7 +118,6 @@ struct CyberGfxIFace *ICyberGfx = NULL;
 #  define KPrintF kprintf
 # endif
 #endif
-#define kmsg(E) KPrintF((CONST_STRPTR) "%s (%s:%d)\n", E, __func__, __LINE__);
 #define HERE \
 do { static int c; KPrintF("%s[%ld]:%ld\n",__func__,__LINE__,++c); } while(0)
 
@@ -361,7 +360,7 @@ METHOD(VimCon, AppMessage, Message)
 
     if(unlikely(!fnames))
     {
-        kmsg(_(e_out_of_memory));
+        emsg(_(e_out_of_memory));
         return 0;
     }
 
@@ -395,7 +394,7 @@ METHOD(VimCon, AppMessage, Message)
                 free(fnames[nfiles]);
             }
 
-            kmsg(_(e_out_of_memory));
+            emsg(_(e_out_of_memory));
             break;
         }
 
@@ -436,6 +435,7 @@ METHOD(VimCon, AppMessage, Message)
     {
         char_u **shrunk = calloc(nfiles, sizeof(char_u *));
 
+        // Keep the old list if this fails, Vim only looks at nfiles of them.
         if(likely(shrunk))
         {
             // Copy old contents to new list.
@@ -443,26 +443,17 @@ METHOD(VimCon, AppMessage, Message)
             {
                 shrunk[arg] = fnames[arg];
             }
+
+            // Replace old list with new list.
+            free(fnames);
+            fnames = shrunk;
         }
-
-        // Replace old list with new list.
-        free(fnames);
-        fnames = shrunk;
     }
 
-    // The shrunk allocation could have failed.
-    if(likely(fnames))
-    {
-        // Vim will sometimes try to interact with the user when handling drops.
-        // Activate window to save one annoying mouse click.
-        set(Win, MUIA_Window_Activate, TRUE);
-        gui_handle_drop(x, y, 0, fnames, nfiles);
-    }
-    else
-    {
-        // Shrinkage failed.
-        kmsg(_(e_out_of_memory));
-    }
+    // Vim will sometimes try to interact with the user when handling drops.
+    // Activate window to save one annoying mouse click.
+    set(Win, MUIA_Window_Activate, TRUE);
+    gui_handle_drop(x, y, 0, fnames, nfiles);
 
     // Go back to where we started and show whatever was read.
     CurrentDir(owd);
@@ -613,7 +604,7 @@ METHOD(VimCon, Browse, Title, Drawer)
 
     if(unlikely(!req))
     {
-        kmsg(_(e_out_of_memory));
+        emsg(_(e_out_of_memory));
         return (IPTR) NULL;
     }
 
@@ -653,13 +644,17 @@ METHOD(VimCon, Browse, Title, Drawer)
 //------------------------------------------------------------------------------
 METHOD(VimCon, GetScreenDim, WidthPtr, HeightPtr)
 {
+    int *w = (int *) msg->WidthPtr, *h = (int *) msg->HeightPtr;
+
+    // Not set up (iconified), the window can't change size now.  As far as
+    // Vim is concerned the screen is exactly as big as the shell.
     if(unlikely(!my->bm))
     {
-        kmsg(_(e_null_argument));
-        return 0;
+        *w = gui.num_cols * gui.char_width + gui_get_base_width();
+        *h = gui.num_rows * gui.char_height + gui_get_base_height();
+        return (*w) * (*h);
     }
 
-    int *w = (int *) msg->WidthPtr, *h = (int *) msg->HeightPtr;
     *w = GetBitMapAttr(my->bm, BMA_WIDTH);
     *h = GetBitMapAttr(my->bm, BMA_HEIGHT);
     return (*w) * (*h);
@@ -1291,9 +1286,9 @@ MUIDSP IPTR VimConNew(Class *cls, Object *obj, struct opSet *msg)
 
     obj = (Object *) DoSuperMethod(cls, obj, OM_NEW, tags, NULL);
 
+    // Creating the application fails, gui_mch_init() reports it.
     if(unlikely(!obj))
     {
-        kmsg(_(e_out_of_memory));
         return (IPTR) NULL;
     }
 
@@ -1343,9 +1338,9 @@ MUIDSP IPTR VimConSetupBitmap(Class *cls, Object *obj)
 {
     struct Screen *scr = LockPubScreen(NULL);
 
+    // The window doesn't open, gui_mch_init() reports it.
     if(unlikely(!scr))
     {
-        kmsg(_(e_null_argument));
         return FALSE;
     }
 
@@ -1366,9 +1361,9 @@ MUIDSP IPTR VimConSetupBitmap(Class *cls, Object *obj)
 
     UnlockPubScreen(NULL, scr);
 
+    // The window doesn't open, gui_mch_init() reports it.
     if(unlikely(!my->bm))
     {
-        kmsg(_(e_out_of_memory));
         return FALSE;
     }
 
@@ -1410,10 +1405,10 @@ MUIDSP IPTR VimConSetupBitmap(Class *cls, Object *obj)
 //------------------------------------------------------------------------------
 MUIDSP IPTR VimConSetup(Class *cls, Object *obj, struct MUI_RenderInfo *msg)
 {
-    // Setup parent class
+    // Setup parent class, if this fails the window doesn't open and
+    // gui_mch_init() reports it.
     if(unlikely(!DoSuperMethodA(cls, obj, (Msg) msg)))
     {
-        kmsg(_(e_out_of_memory));
         return FALSE;
     }
 
@@ -1810,9 +1805,9 @@ MUIDSP IPTR VimConMinMax(Class *cls, Object *obj, struct MUIP_AskMinMax *msg)
     IPTR r = (IPTR) DoSuperMethodA(cls, obj, (Msg) msg);
     struct VimConData *my = INST_DATA(cls,obj);
 
+    // Can't happen, MUI asks only after MUIM_Setup succeeded.
     if(unlikely(!my->bm))
     {
-        kmsg(_(e_null_argument));
         return r;
     }
 
@@ -2077,7 +2072,7 @@ METHOD(VimCon, Copy, Clipboard)
 
     if(unlikely(!iffh))
     {
-        kmsg(_(e_out_of_memory));
+        emsg(_(e_out_of_memory));
         vim_free(data);
         return 0;
     }
@@ -2160,7 +2155,7 @@ METHOD(VimCon, Paste, Clipboard)
 
     if(unlikely(!iffh))
     {
-        kmsg(_(e_out_of_memory));
+        emsg(_(e_out_of_memory));
         return 0;
     }
 
@@ -2201,7 +2196,7 @@ METHOD(VimCon, Paste, Clipboard)
 
                 if(unlikely(!data))
                 {
-                    kmsg(_(e_out_of_memory));
+                    emsg(_(e_out_of_memory));
                     break;
                 }
 
@@ -2214,7 +2209,7 @@ METHOD(VimCon, Paste, Clipboard)
 
                     if(unlikely(!next))
                     {
-                        kmsg(_(e_out_of_memory));
+                        emsg(_(e_out_of_memory));
                         stat = IFFERR_NOMEM;
                         break;
                     }
@@ -2657,7 +2652,7 @@ METHOD(VimMenu, AddSpacer, ParentID, ID)
 
     if(unlikely(!i))
     {
-        kmsg(_(e_out_of_memory));
+        emsg(_(e_out_of_memory));
         return (IPTR) NULL;
     }
 
@@ -2693,7 +2688,7 @@ METHOD(VimMenu, AddMenu, ParentID, ID, Label)
 
     if(unlikely(!i))
     {
-        kmsg(_(e_out_of_memory));
+        emsg(_(e_out_of_memory));
         return (IPTR) NULL;
     }
 
@@ -2745,7 +2740,7 @@ METHOD(VimMenu, AddMenuItem, ParentID, ID, Label)
 
     if(unlikely(!i))
     {
-        kmsg(_(e_out_of_memory));
+        emsg(_(e_out_of_memory));
         return (IPTR) NULL;
     }
 
@@ -2973,7 +2968,7 @@ MUIDSP Object **VimScrollbarGroupCopy(Object *grp, size_t cnt)
 
     if(unlikely(!scs))
     {
-        kmsg(_(e_out_of_memory));
+        emsg(_(e_out_of_memory));
         return NULL;
     }
 
@@ -3011,9 +3006,9 @@ MUIDSP void VimScrollbarSort(Object *grp)
     // Create an array of object pointers.
     Object **scs = VimScrollbarGroupCopy(grp, cnt);
 
+    // VimScrollbarGroupCopy() reported it.
     if(unlikely(!scs))
     {
-        kmsg(_(e_out_of_memory));
         return;
     }
 
@@ -3158,9 +3153,9 @@ MUIDSP IPTR VimScrollbarNew(Class *cls, Object *obj, struct opSet *msg)
 
     obj = (Object *) DoSuperMethod(cls, obj, OM_NEW, tags, NULL);
 
+    // gui_mch_create_scrollbar() reports it.
     if(unlikely(!obj))
     {
-        kmsg(_(e_out_of_memory));
         return (IPTR) NULL;
     }
 
@@ -3316,7 +3311,7 @@ void gui_mch_create_scrollbar(scrollbar_T *sb, int orient UNUSED)
 
     if(unlikely(!obj))
     {
-        kmsg(_(e_out_of_memory));
+        emsg(_(e_out_of_memory));
         return;
     }
 
@@ -3747,7 +3742,7 @@ int gui_mch_init(void)
     if(unlikely(!VimConClass || !VimMenuClass))
 #endif
     {
-        kmsg(_(e_out_of_memory));
+        VimMessage("Error", _(e_cannot_start_the_GUI), "OK");
         getout(1);
     }
 
@@ -3851,12 +3846,22 @@ int gui_mch_init(void)
 
     if(unlikely(!App))
     {
-        kmsg(_(e_out_of_memory));
+        VimMessage("Error", _(e_cannot_start_the_GUI), "OK");
         getout(1);
     }
 
     // Open the window to finish setup, cheat (see gui_mch_open).
     set(Win, MUIA_Window_Open, TRUE);
+
+    // Fails if MUIM_Setup fails (no screen, no memory for the bitmap).
+    IPTR opened = FALSE;
+    get(Win, MUIA_Window_Open, &opened);
+
+    if(unlikely(!opened))
+    {
+        VimMessage("Error", _(e_cannot_start_the_GUI), "OK");
+        getout(1);
+    }
 
     // We want keyboard input by default
     set(Win, MUIA_Window_DefaultObject, Con);
@@ -4097,7 +4102,7 @@ void gui_mch_add_menu_item(vimmenu_T *menu, int index UNUSED)
     // Menu items must have parents
     if(unlikely(!p))
     {
-        kmsg(_(e_null_argument));
+        internal_error("gui_mch_add_menu_item()");
         return;
     }
 
