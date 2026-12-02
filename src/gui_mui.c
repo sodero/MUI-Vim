@@ -1725,15 +1725,19 @@ MUIDSP IPTR VimConMinMax(Class *cls, Object *obj, struct MUIP_AskMinMax *msg)
         return r;
     }
 
-    // Maybe something less ad hoc?
     msg->MinMaxInfo->MaxWidth = GetBitMapAttr(my->bm, BMA_WIDTH);
     msg->MinMaxInfo->MaxHeight = GetBitMapAttr(my->bm, BMA_HEIGHT);
     msg->MinMaxInfo->MinWidth += msg->MinMaxInfo->MaxWidth >> 3L;
     msg->MinMaxInfo->MinHeight += msg->MinMaxInfo->MaxHeight >> 3L;
-    msg->MinMaxInfo->DefWidth += (msg->MinMaxInfo->MaxWidth >> 1L) +
-        msg->MinMaxInfo->MinWidth;
-    msg->MinMaxInfo->DefHeight += (msg->MinMaxInfo->MaxHeight >> 1L) +
-        msg->MinMaxInfo->MinHeight;
+    LONG w = msg->MinMaxInfo->DefWidth + (LONG) Columns * my->xdelta,
+         h = msg->MinMaxInfo->DefHeight + (LONG) Rows * my->ydelta;
+
+    msg->MinMaxInfo->DefWidth = (WORD) (w < msg->MinMaxInfo->MinWidth ?
+        msg->MinMaxInfo->MinWidth : w > msg->MinMaxInfo->MaxWidth ?
+        msg->MinMaxInfo->MaxWidth : w);
+    msg->MinMaxInfo->DefHeight = (WORD) (h < msg->MinMaxInfo->MinHeight ?
+        msg->MinMaxInfo->MinHeight : h > msg->MinMaxInfo->MaxHeight ?
+        msg->MinMaxInfo->MaxHeight : h);
     return r;
 }
 
