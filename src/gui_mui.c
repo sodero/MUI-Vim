@@ -365,7 +365,8 @@ METHOD(VimCon, AppMessage, Message)
     BPTR owd = CurrentDir(m->am_ArgList->wa_Lock);
     int arg = 0, nfiles = 0;
 
-    // Save the names of everything we have the permission to read from.
+    // Save the names of everything we have the permission to read from, files
+    // and drawers.  Vim decides what to do with them.
     while(arg < m->am_NumArgs)
     {
         CurrentDir(m->am_ArgList[arg].wa_Lock);
@@ -395,21 +396,13 @@ METHOD(VimCon, AppMessage, Message)
             break;
         }
 
-        // Find out what the lock is refering to.
-        struct FileInfoBlock *fib = (struct FileInfoBlock *) AllocDosObject
-            (DOS_FIB, NULL);
-
-        if(likely(fib))
+        if(likely(NameFromLock(f, (STRPTR) fn, PATH_MAX)))
         {
-            // If it's a file, save it in the list.
-            if(likely(Examine(f, fib) && FIB_IS_FILE(fib)))
-            {
-                NameFromLock(f, (STRPTR) fn, PATH_MAX);
-                fnames[nfiles++] = fn;
-            }
-
-            // Otherwise, skip it.
-            FreeDosObject(DOS_FIB, fib);
+            fnames[nfiles++] = fn;
+        }
+        else
+        {
+            free(fn);
         }
 
         UnLock(f);
