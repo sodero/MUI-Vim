@@ -4193,9 +4193,10 @@ fix_input_buffer(char_u *buf, int len)
 	    p += 2;
 	    i -= 2;
 	}
-# ifndef MSWIN
-	// When not on MS-Windows and the GUI is not used CSI needs to be
-	// escaped.
+# if !defined(MSWIN) && !defined(AMIGA)
+	// When not on MS-Windows or Amiga and the GUI is not used CSI needs to
+	// be escaped.  The Amiga console starts its key codes and window
+	// resize reports with CSI.
 	else if (!gui.in_use && p[0] == CSI)
 	{
 	    mch_memmove(p + 3, p + 1, (size_t)i);
