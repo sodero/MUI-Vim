@@ -859,7 +859,7 @@ METHOD(VimCon, DrawHollowCursor, Row, Col, Color)
     }
 
     int x1 = msg->Col * my->xdelta, y1 = msg->Row * my->ydelta,
-        x2 = x1 + my->xdelta - my->space, y2 = y1 + my->ydelta;
+        x2 = x1 + my->xdelta - 1, y2 = y1 + my->ydelta - 1;
 
     if(unlikely(x2 <= x1 || y2 <= y1))
     {
@@ -3836,19 +3836,19 @@ void gui_mch_exit(int rc UNUSED)
 //------------------------------------------------------------------------------
 // gui_mch_draw_hollow_cursor
 //------------------------------------------------------------------------------
-void gui_mch_draw_hollow_cursor(guicolor_T color UNUSED)
+void gui_mch_draw_hollow_cursor(guicolor_T color)
 {
     (void) DoMethod(Con, M_ID(VimCon, DrawHollowCursor), (IPTR) gui.row,
-        (IPTR) gui.col, (IPTR) gui.norm_pixel);
+        (IPTR) gui.col, (IPTR) color);
 }
 
 //------------------------------------------------------------------------------
 // gui_mch_draw_part_cursor
 //------------------------------------------------------------------------------
-void gui_mch_draw_part_cursor(int w, int h, guicolor_T color UNUSED)
+void gui_mch_draw_part_cursor(int w, int h, guicolor_T color)
 {
     (void) DoMethod(Con, M_ID(VimCon, DrawPartCursor), (IPTR) gui.row,
-        (IPTR) gui.col, (IPTR) w, (IPTR) h, (IPTR) gui.norm_pixel);
+        (IPTR) gui.col, (IPTR) w, (IPTR) h, (IPTR) color);
 }
 
 //------------------------------------------------------------------------------
