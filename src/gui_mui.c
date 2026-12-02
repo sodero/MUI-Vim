@@ -496,6 +496,18 @@ METHOD0(VimCon, IsBlinking)
 }
 
 //------------------------------------------------------------------------------
+// VimConIsBlinkOff - Is the cursor blinking and in its hidden phase?  The
+//                    ticker hides the cursor when blink is 1 and shows it
+//                    when blink is 2.
+// Input:             -
+// Return:            TRUE if the cursor is hidden by blinking, FALSE otherwise
+//------------------------------------------------------------------------------
+METHOD0(VimCon, IsBlinkOff)
+{
+    return my->blink == 2 ? TRUE : FALSE;
+}
+
+//------------------------------------------------------------------------------
 // VimConAboutMUI - Show MUI about window
 // Input:         -
 // Return:        0
@@ -2135,6 +2147,7 @@ DISPATCH(VimCon)
         case M_ID(VimCon, IconState): return M_FN(VimCon, IconState);
         case M_ID(VimCon, InvertRect): return M_FN(VimCon, InvertRect);
         case M_ID(VimCon, IsBlinking): return M_FN0(VimCon, IsBlinking);
+        case M_ID(VimCon, IsBlinkOff): return M_FN0(VimCon, IsBlinkOff);
         case M_ID(VimCon, MUISettings): return M_FN0(VimCon, MUISettings);
         case M_ID(VimCon, Paste): return M_FN(VimCon, Paste);
         case M_ID(VimCon, SetFgColor): return M_FN(VimCon, SetFgColor);
@@ -4155,7 +4168,7 @@ int gui_mch_is_blinking(void)
 //------------------------------------------------------------------------------
 int gui_mch_is_blink_off(void)
 {
-    return !DoMethod(Con, M_ID(VimCon, IsBlinking));
+    return DoMethod(Con, M_ID(VimCon, IsBlinkOff));
 }
 
 //------------------------------------------------------------------------------
