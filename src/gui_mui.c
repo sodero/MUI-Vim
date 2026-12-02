@@ -1533,10 +1533,10 @@ MUIDSP int VimConMouseHandleButton(Class *cls, Object *obj,
 
 //------------------------------------------------------------------------------
 // VimConHandleRaw - Handle raw key event
-// Input:            IDCMP RAW event message
+// Input:            Instance data, IDCMP RAW event message
 // Return:           TRUE
 //------------------------------------------------------------------------------
-MUIDSP int VimConHandleRaw(struct MUIP_HandleEvent *msg)
+MUIDSP int VimConHandleRaw(struct VimConData *my, struct MUIP_HandleEvent *msg)
 {
     static TEXT b[4];
     static char_u s[6];
@@ -1583,23 +1583,23 @@ MUIDSP int VimConHandleRaw(struct MUIP_HandleEvent *msg)
         case RAWKEY_PAGEUP: c = TO_SPECIAL('k', 'P'); break;
         case RAWKEY_PAGEDOWN: c = TO_SPECIAL('k', 'N'); break;
         case RAWKEY_NM_WHEEL_DOWN:
-            gui_send_mouse_event(MOUSE_5, msg->imsg->MouseX, msg->imsg->MouseY,
-                                 FALSE, 0);
+            gui_send_mouse_event(MOUSE_5, msg->imsg->MouseX - my->left,
+                                 msg->imsg->MouseY - my->top, FALSE, 0);
             return TRUE;
 
         case RAWKEY_NM_WHEEL_UP:
-            gui_send_mouse_event(MOUSE_4, msg->imsg->MouseX, msg->imsg->MouseY,
-                                 FALSE, 0);
+            gui_send_mouse_event(MOUSE_4, msg->imsg->MouseX - my->left,
+                                 msg->imsg->MouseY - my->top, FALSE, 0);
             return TRUE;
 
         case RAWKEY_NM_WHEEL_LEFT:
-            gui_send_mouse_event(MOUSE_7, msg->imsg->MouseX, msg->imsg->MouseY,
-                                 FALSE, 0);
+            gui_send_mouse_event(MOUSE_7, msg->imsg->MouseX - my->left,
+                                 msg->imsg->MouseY - my->top, FALSE, 0);
             return TRUE;
 
         case RAWKEY_NM_WHEEL_RIGHT:
-            gui_send_mouse_event(MOUSE_6, msg->imsg->MouseX, msg->imsg->MouseY,
-                                 FALSE, 0);
+            gui_send_mouse_event(MOUSE_6, msg->imsg->MouseX - my->left,
+                                 msg->imsg->MouseY - my->top, FALSE, 0);
             return TRUE;
 
         default: return FALSE;
@@ -1657,7 +1657,7 @@ MUIDSP IPTR VimConHandleEvent(Class *cls, Object *obj,
 
     if(likely(msg->imsg->Class == IDCMP_RAWKEY))
     {
-        if(VimConHandleRaw(msg))
+        if(VimConHandleRaw(my, msg))
         {
             my->state |= MUIV_VimCon_State_Yield;
         }
@@ -1692,7 +1692,7 @@ MUIDSP IPTR VimConHandleEvent(Class *cls, Object *obj,
             iwd->WheelX < 0 ? RAWKEY_NM_WHEEL_LEFT :
             iwd->WheelX > 0 ? RAWKEY_NM_WHEEL_RIGHT : 0;
 
-        if(VimConHandleRaw(msg))
+        if(VimConHandleRaw(my, msg))
         {
             my->state |= MUIV_VimCon_State_Yield;
         }
