@@ -2328,18 +2328,17 @@ CLASS_DEF(VimToolbar)
 //------------------------------------------------------------------------------
 // VimToolbarAddButton - Add button to toolbar
 // Input:                ID - Vim menu item pointer
-//                       Label - Button text (not shown)
-//                       Help - Help text shown when hovering over button
+//                       Icon - Vim's built-in icon index of the item
 // Return:               TRUE on success, FALSE otherwise
 //------------------------------------------------------------------------------
-METHOD(VimToolbar, AddButton, ID, Label, Help)
+METHOD(VimToolbar, AddButton, ID, Icon)
 {
     struct MUIS_TheBar_Button *b = my->btn;
 
     // Traverse our static toolbar and set up a notification if we find a match.
     while(b->img != (IPTR) MUIV_TheBar_End)
     {
-        if(unlikely(b->help && !strcmp((const char *) msg->Label, b->help)))
+        if(unlikely(b->help && b->ID == msg->Icon))
         {
 #ifdef __AROS__
             // Use MUIM_TheBar_GetObject + standard MUIM_Notify instead of
@@ -2441,33 +2440,35 @@ static void VimMessage(const char *title, const char *msg, const char *fmt)
 //------------------------------------------------------------------------------
 MUIDSP IPTR VimToolbarNew(Class *cls, Object *obj, struct opSet *msg)
 {
+    // The IDs are Vim's built-in icon indexes (toolbar_names[] in menu.c),
+    // AddButton matches the menu item's iconidx against them.
     static struct MUIS_TheBar_Button b[] =
     {
         { .ID = 1, .img = 0, .help = "Open"        },
         { .ID = 2, .img = 1, .help = "Save"        },
-        { .ID = 3, .img = 2, .help = "SaveAll"     },
+        { .ID = 11, .img = 2, .help = "SaveAll"    },
         { .img = MUIV_TheBar_BarSpacer             },
-        { .ID = 5, .img = 3, .help = "Undo"        },
-        { .ID = 6, .img = 4, .help = "Redo"        },
+        { .ID = 3, .img = 3, .help = "Undo"        },
+        { .ID = 4, .img = 4, .help = "Redo"        },
         { .img = MUIV_TheBar_BarSpacer             },
-        { .ID = 8, .img = 5, .help = "Cut"         },
-        { .ID = 9, .img = 6, .help = "Copy"        },
-        { .ID = 10, .img = 7, .help = "Paste"      },
+        { .ID = 5, .img = 5, .help = "Cut"         },
+        { .ID = 6, .img = 6, .help = "Copy"        },
+        { .ID = 7, .img = 7, .help = "Paste"       },
         { .img = MUIV_TheBar_BarSpacer             },
-        { .ID = 12, .img = 8, .help = "Replace"    },
-        { .ID = 13, .img = 9,  .help = "FindNext"  },
-        { .ID = 14, .img = 10, .help = "FindPrev"  },
+        { .ID = 16, .img = 8, .help = "Replace"    },
+        { .ID = 23, .img = 9,  .help = "FindNext"  },
+        { .ID = 22, .img = 10, .help = "FindPrev"  },
         { .img = MUIV_TheBar_BarSpacer             },
-        { .ID = 16, .img = 11, .help = "LoadSesn"  },
-        { .ID = 17, .img = 12, .help = "SaveSesn"  },
-        { .ID = 18, .img = 13, .help = "RunScript" },
+        { .ID = 14, .img = 11, .help = "LoadSesn"  },
+        { .ID = 12, .img = 12, .help = "SaveSesn"  },
+        { .ID = 15, .img = 13, .help = "RunScript" },
         { .img = MUIV_TheBar_BarSpacer             },
-        { .ID = 20, .img = 14, .help = "Make"      },
-        { .ID = 21, .img = 15, .help = "RunCtags"  },
-        { .ID = 22, .img = 16, .help = "TagJump"   },
+        { .ID = 25, .img = 14, .help = "Make"      },
+        { .ID = 27, .img = 15, .help = "RunCtags"  },
+        { .ID = 26, .img = 16, .help = "TagJump"   },
         { .img = MUIV_TheBar_BarSpacer             },
-        { .ID = 24, .img = 17, .help = "Help"      },
-        { .ID = 25, .img = 18, .help = "FindHelp"  },
+        { .ID = 9, .img = 17, .help = "Help"       },
+        { .ID = 24, .img = 18, .help = "FindHelp"  },
         { .img = MUIV_TheBar_End                   },
     };
 
@@ -4109,7 +4110,7 @@ void gui_mch_add_menu_item(vimmenu_T *menu, int index UNUSED)
     if(unlikely(menu_is_toolbar(p->name) && !menu_is_separator(menu->name)))
     {
         (void) DoMethod(Tlb, M_ID(VimToolbar, AddButton), (IPTR) menu,
-            (IPTR) menu->dname, (IPTR) menu->dname);
+            (IPTR) menu->iconidx);
         return;
     }
 
