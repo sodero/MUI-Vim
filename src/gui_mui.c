@@ -478,8 +478,13 @@ METHOD0(VimCon, StopBlink)
         return FALSE;
     }
 
-    // Remove input handler and reset status.
-    DoMethod(_app(me), MUIM_Application_RemInputHandler, &my->ticker);
+    // Remove input handler and reset status.  Without a bitmap we're not set
+    // up, cleanup removed the handler.
+    if(likely(my->bm))
+    {
+        DoMethod(_app(me), MUIM_Application_RemInputHandler, &my->ticker);
+    }
+
     my->blink = 0;
     return TRUE;
 }
@@ -557,10 +562,10 @@ METHOD0(VimCon, MUISettings)
 //------------------------------------------------------------------------------
 METHOD0(VimCon, StartBlink)
 {
-    // Nothing to do if not set up, enabled or any of the delays (wait, on,
-    // off) are 0.
-    if(unlikely(my->block || !my->bm || my->blink || !my->cursor[0] ||
-        !my->cursor[1] || !my->cursor[2]))
+    // Nothing to do if not set up, inactive, enabled or any of the delays
+    // (wait, on, off) are 0.
+    if(unlikely(my->block || !my->bm || !gui.in_focus || my->blink ||
+        !my->cursor[0] || !my->cursor[1] || !my->cursor[2]))
     {
         return FALSE;
     }
@@ -2001,6 +2006,28 @@ METHOD(VimCon, IconState, Iconified)
 }
 
 //------------------------------------------------------------------------------
+// VimConFocus - Listener for window activation
+// Input:        Active - TRUE if the window was activated, FALSE otherwise
+// Return:       TRUE
+//------------------------------------------------------------------------------
+METHOD(VimCon, Focus, Active)
+{
+    // No blinking in an inactive window, like the other GUIs.  Stop before
+    // gui_focus_change() draws the (hollow) cursor, Vim starts blinking again
+    // when it waits for input in an active window.
+    if(!msg->Active)
+    {
+        DoMethod(me, M_ID(VimCon, StopBlink));
+    }
+
+    // Sets gui.in_focus, redraws the cursor and queues FocusGained or
+    // FocusLost for Vim.
+    gui_focus_change(msg->Active ? TRUE : FALSE);
+    my->state |= MUIV_VimCon_State_Yield;
+    return TRUE;
+}
+
+//------------------------------------------------------------------------------
 // VimConPaste - Paste data from clipboard.device
 // Input:        Clipboard
 // Return:       0
@@ -2141,6 +2168,7 @@ DISPATCH(VimCon)
         case M_ID(VimCon, DrawString): return M_FN(VimCon, DrawString);
         case M_ID(VimCon, FillBlock): return M_FN(VimCon, FillBlock);
         case M_ID(VimCon, Flush): return M_FN0(VimCon, Flush);
+        case M_ID(VimCon, Focus): return M_FN(VimCon, Focus);
         case M_ID(VimCon, GetScreenDim): return M_FN(VimCon, GetScreenDim);
         case M_ID(VimCon, Yield): return M_FN0(VimCon, Yield);
         case M_ID(VimCon, GetState): return M_FN0(VimCon, GetState);
@@ -3706,6 +3734,11 @@ int gui_mch_init(void)
     (void) DoMethod(Win, MUIM_Notify, (IPTR) MUIA_AppMessage,
         (IPTR) MUIV_EveryTime, (IPTR) Con, (IPTR) 2,
         (IPTR) M_ID(VimCon, AppMessage), (IPTR) MUIV_TriggerValue);
+
+    // Let us know when the window is activated or deactivated.
+    (void) DoMethod(Win, MUIM_Notify, (IPTR) MUIA_Window_Activate,
+        (IPTR) MUIV_EveryTime, (IPTR) Con, (IPTR) 2,
+        (IPTR) M_ID(VimCon, Focus), (IPTR) MUIV_TriggerValue);
 
     // Let us know if the application gets iconified.
     (void) DoMethod(App, MUIM_Notify, (IPTR) MUIA_Application_Iconified,
