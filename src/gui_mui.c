@@ -659,7 +659,7 @@ METHOD(VimCon, GetScreenDim, WidthPtr, HeightPtr)
         return 0;
     }
 
-    IPTR *w = (IPTR*) msg->WidthPtr, *h = (IPTR*) msg->HeightPtr;
+    int *w = (int *) msg->WidthPtr, *h = (int *) msg->HeightPtr;
     *w = GetBitMapAttr(my->bm, BMA_WIDTH);
     *h = GetBitMapAttr(my->bm, BMA_HEIGHT);
     return (*w) * (*h);
