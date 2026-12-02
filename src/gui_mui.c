@@ -208,7 +208,7 @@ CLASS_DEF(VimCon)
 {
     int cursor[3];
     int block, state, blink, xdelta, ydelta, space, xd1, yd1, xd2, yd2, width,
-        height, left, right, top, bottom, fresh;
+        height, left, right, top, bottom, fresh, xgrew, ygrew;
     struct BitMap *bm;
     struct RastPort rp;
     struct MUI_EventHandlerNode event;
@@ -663,6 +663,59 @@ METHOD(VimCon, GetScreenDim, WidthPtr, HeightPtr)
     *w = GetBitMapAttr(my->bm, BMA_WIDTH);
     *h = GetBitMapAttr(my->bm, BMA_HEIGHT);
     return (*w) * (*h);
+}
+
+//------------------------------------------------------------------------------
+// VimConSetShellSize - Resize the window to give the text area a new size
+// Input:               Width - Text area width in pixels
+//                      Height - Text area height in pixels
+//                      Direction - RESIZE_HOR, RESIZE_VERT or RESIZE_BOTH
+// Return:              TRUE if the window was resized, FALSE otherwise
+//------------------------------------------------------------------------------
+METHOD(VimCon, SetShellSize, Width, Height, Direction)
+{
+    // Not set up (iconified), nothing to resize.
+    if(unlikely(!my->bm))
+    {
+        return FALSE;
+    }
+
+    struct Window *w = _window(me);
+    struct Screen *s = w->WScreen;
+
+    // Everything but the text area (frame, toolbar, scrollbars) stays.
+    LONG ww = w->Width, wh = w->Height, x = w->LeftEdge, y = w->TopEdge;
+
+    if(msg->Direction & RESIZE_HOR)
+    {
+        ww += (LONG) msg->Width - my->width;
+    }
+
+    if(msg->Direction & RESIZE_VERT)
+    {
+        wh += (LONG) msg->Height - my->height;
+    }
+
+    // Within the limits MUI set and the screen, move the window if it would
+    // stick out.
+    ww = ww > s->Width ? s->Width : ww;
+    ww = ww > w->MaxWidth ? w->MaxWidth : ww;
+    ww = ww < w->MinWidth ? w->MinWidth : ww;
+    wh = wh > s->Height ? s->Height : wh;
+    wh = wh > w->MaxHeight ? w->MaxHeight : wh;
+    wh = wh < w->MinHeight ? w->MinHeight : wh;
+    x = x + ww > s->Width ? s->Width - ww : x;
+    y = y + wh > s->Height ? s->Height - wh : y;
+
+    if(ww == w->Width && wh == w->Height)
+    {
+        return FALSE;
+    }
+
+    // Asynchronous, MUI lays out the window again when it's done and we tell
+    // Vim the size the text area got (GetState).
+    ChangeWindowBox(w, x < 0 ? 0 : x, y < 0 ? 0 : y, ww, wh);
+    return TRUE;
 }
 
 //------------------------------------------------------------------------------
@@ -1215,6 +1268,7 @@ MUIDSP IPTR VimConNew(Class *cls, Object *obj, struct opSet *msg)
     my->xdelta = my->ydelta = 1;
     my->xd1 = my->yd1 = INT_MAX;
     my->xd2 = my->yd2 = INT_MIN;
+    my->xgrew = my->ygrew = INT_MAX;
     my->state = MUIV_VimCon_State_Idle;
     my->block = FALSE;
     my->blink = my->space = my->width =
@@ -1777,6 +1831,7 @@ MUIDSP IPTR VimConDraw(Class *cls, Object *obj, struct MUIP_Draw *msg)
             // We're wider. Clear new bitmap area before showing it.
             VimConFill(my, my->width, 0,  _mwidth(obj) - my->width,
                 _mheight(obj), gui.back_pixel);
+            my->xgrew = my->width < my->xgrew ? my->width : my->xgrew;
         }
 
         if(likely(my->height < _mheight(obj)))
@@ -1784,6 +1839,7 @@ MUIDSP IPTR VimConDraw(Class *cls, Object *obj, struct MUIP_Draw *msg)
             // We're taller. Clear new bitmap area before showing it.
             VimConFill(my, 0, my->height, _mwidth(obj), _mheight(obj) -
                 my->height, gui.back_pixel);
+            my->ygrew = my->height < my->ygrew ? my->height : my->ygrew;
         }
 
         // Save sizes for use outside MUIM_Draw.
@@ -1870,6 +1926,7 @@ METHOD0(VimCon, GetState)
         // set Reset again.
         if(likely(my->bm))
         {
+            long rows = Rows, cols = Columns;
             gui_resize_shell(my->width, my->height);
 
             if(unlikely(my->fresh && my->width && my->height))
@@ -1879,7 +1936,25 @@ METHOD0(VimCon, GetState)
                 VimConDirty(my, 0, 0, my->width - 1, my->height - 1);
                 gui_redraw(0, 0, my->width, my->height);
             }
+            // Vim had this size already if it asked for it (:set lines), then
+            // it doesn't redraw.  Repaint what we cleared when we grew.
+            else
+            if(rows == Rows && cols == Columns)
+            {
+                if(my->xgrew < my->width)
+                {
+                    gui_redraw(my->xgrew, 0, my->width - my->xgrew,
+                        my->height);
+                }
 
+                if(my->ygrew < my->height)
+                {
+                    gui_redraw(0, my->ygrew, my->width, my->height -
+                        my->ygrew);
+                }
+            }
+
+            my->xgrew = my->ygrew = INT_MAX;
             MUI_Redraw(me, MADF_DRAWUPDATE);
         }
     }
@@ -2179,6 +2254,7 @@ DISPATCH(VimCon)
         case M_ID(VimCon, Flush): return M_FN0(VimCon, Flush);
         case M_ID(VimCon, Focus): return M_FN(VimCon, Focus);
         case M_ID(VimCon, GetScreenDim): return M_FN(VimCon, GetScreenDim);
+        case M_ID(VimCon, SetShellSize): return M_FN(VimCon, SetShellSize);
         case M_ID(VimCon, Yield): return M_FN0(VimCon, Yield);
         case M_ID(VimCon, GetState): return M_FN0(VimCon, GetState);
         case M_ID(VimCon, IconState): return M_FN(VimCon, IconState);
@@ -3461,12 +3537,21 @@ void gui_mch_beep(void)
 }
 
 //------------------------------------------------------------------------------
-// gui_mch_set_shellsize - Not supported
+// gui_mch_set_shellsize
 //------------------------------------------------------------------------------
-void gui_mch_set_shellsize(int width UNUSED, int height UNUSED,
-    int min_width UNUSED, int min_height UNUSED, int base_width UNUSED,
-    int base_height UNUSED, int direction UNUSED)
+void gui_mch_set_shellsize(int width, int height, int min_width UNUSED,
+    int min_height UNUSED, int base_width, int base_height, int direction)
 {
+    // While starting the window keeps the size it opened with (a snapshot or
+    // 'columns' x 'lines'), Vim gets it when it waits for input.
+    if(gui.starting)
+    {
+        return;
+    }
+
+    (void) DoMethod(Con, M_ID(VimCon, SetShellSize),
+        (IPTR) (width - base_width), (IPTR) (height - base_height),
+        (IPTR) direction);
 }
 
 //------------------------------------------------------------------------------
