@@ -32,6 +32,9 @@
 // The AmigaOS 3 NDK has no devices/rawkeycodes.h; these are the standard
 // PC keyboard / NewMouse raw key codes used by all MUI platforms.
 # include <libraries/keymap.h>
+# ifndef RAWKEY_DELETE
+#  define RAWKEY_DELETE     0x46
+# endif
 # ifndef RAWKEY_INSERT
 #  define RAWKEY_INSERT     0x47
 # endif
@@ -1547,7 +1550,8 @@ MUIDSP int VimConHandleRaw(struct VimConData *my, struct MUIP_HandleEvent *msg)
     ie.ie_position.ie_addr = *((APTR *) msg->imsg->IAddress);
 
     // Are we dealing with a vanilla key?
-    WORD w = MapRawKey(&ie, (STRPTR) b, 4, 0);
+    WORD w = msg->imsg->Code == RAWKEY_DELETE ? 0 :
+        MapRawKey(&ie, (STRPTR) b, 4, 0);
 
     if(w == 1)
     {
@@ -1577,6 +1581,7 @@ MUIDSP int VimConHandleRaw(struct VimConData *my, struct MUIP_HandleEvent *msg)
         case RAWKEY_F11: c = TO_SPECIAL('F', '1'); break;
         case RAWKEY_F12: c = TO_SPECIAL('F', '2'); break;
         case RAWKEY_HELP: c = TO_SPECIAL('%', '1'); break;
+        case RAWKEY_DELETE: c = TO_SPECIAL('k', 'D'); break;
         case RAWKEY_INSERT: c = TO_SPECIAL('k', 'I'); break;
         case RAWKEY_HOME: c = TO_SPECIAL('k', 'h'); break;
         case RAWKEY_END: c = TO_SPECIAL('@', '7'); break;

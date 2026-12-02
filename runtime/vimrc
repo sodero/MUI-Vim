@@ -10,7 +10,6 @@ autocmd FileType make setlocal noexpandtab
 " Disable visual bell
 autocmd GUIEnter * set vb t_vb=
 autocmd GUIEnter * colo spring-night
-autocmd GUIEnter * imap  <DEL>
 
 " Highlight trailing whitespace.
 autocmd GUIEnter * match Search /\s\+$/
