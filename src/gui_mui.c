@@ -1847,17 +1847,13 @@ MUIDSP IPTR VimConShow(Class *cls, Object *obj, Msg msg)
 }
 
 //------------------------------------------------------------------------------
-// VimConBeep - Visual bell
+// VimConBeep - System beep, on our screen while the window is open
 // Input:       -
 // Return:      TRUE
 //------------------------------------------------------------------------------
 METHOD0(VimCon, Beep)
 {
-    VimConInvert(my, 0, 0, my->width, my->height);
-    MUI_Redraw(me, MADF_DRAWOBJECT);
-
-    // Postpone terminal reset.
-    my->state |= MUIV_VimCon_State_Reset;
+    DisplayBeep(my->bm ? _screen(me) : NULL);
     return TRUE;
 }
 
@@ -3408,11 +3404,15 @@ void gui_mch_clear_all()
 }
 
 //------------------------------------------------------------------------------
-// gui_mch_flash
+// gui_mch_flash - Visual bell: invert the text area for "msec" milliseconds
 //------------------------------------------------------------------------------
-void gui_mch_flash(int msec UNUSED)
+void gui_mch_flash(int msec)
 {
-    (void) DoMethod(Con, M_ID(VimCon, Beep));
+    gui_mch_invert_rectangle(0, 0, gui.num_rows, gui.num_cols);
+    gui_mch_flush();
+    ui_delay((long) msec, TRUE);
+    gui_mch_invert_rectangle(0, 0, gui.num_rows, gui.num_cols);
+    gui_mch_flush();
 }
 
 //------------------------------------------------------------------------------
