@@ -1633,7 +1633,7 @@ static int VimConMouseRepeated(ULONG s, ULONG us, ULONG s0, ULONG us0)
 MUIDSP int VimConMouseHandleButton(Class *cls, Object *obj,
     struct MUIP_HandleEvent *msg)
 {
-    // The button that is down, and when each button was last pressed.
+    // The button last pressed, and when each button was last pressed.
     static int down = -1;
     static ULONG secs[2], micros[2];
     struct VimConData *my = INST_DATA(cls,obj);
@@ -1651,11 +1651,12 @@ MUIDSP int VimConMouseHandleButton(Class *cls, Object *obj,
     int x = im->MouseX - my->left, y = im->MouseY - my->top,
         mods = VimConMouseModifiers(im->Qualifier);
 
-    // Button pressed within region -> start dragging.  One button at a time,
-    // Vim ignores a second one.
+    // Button pressed within region -> start dragging.  Even if another one is
+    // down: its release may never come (let go in another window), and Vim
+    // copes with a press without a release.
     if(!(im->Code & IECODE_UP_PREFIX))
     {
-        if(down >= 0 || VimConMouseOutside(my, im))
+        if(VimConMouseOutside(my, im))
         {
             return FALSE;
         }
