@@ -501,7 +501,8 @@
 		|| defined(FEAT_GUI_MSWIN) \
 		|| (defined(FEAT_GUI_MOTIF) && defined(HAVE_XPM)) \
 		|| defined(FEAT_GUI_PHOTON) \
-		|| defined(FEAT_GUI_HAIKU))
+		|| defined(FEAT_GUI_HAIKU) \
+		|| defined(FEAT_GUI_MUI))
 
 # define FEAT_TOOLBAR
 #endif
@@ -544,7 +545,8 @@
 #if defined(FEAT_NORMAL)
 # define FEAT_BROWSE_CMD
 # if defined(FEAT_GUI_MSWIN) || defined(FEAT_GUI_MOTIF) \
-	|| defined(FEAT_GUI_GTK) || defined(FEAT_GUI_HAIKU) || defined(FEAT_GUI_PHOTON)
+	|| defined(FEAT_GUI_GTK) || defined(FEAT_GUI_HAIKU) || defined(FEAT_GUI_PHOTON) \
+	|| defined(FEAT_GUI_MUI)
 #  define FEAT_BROWSE
 # endif
 #endif

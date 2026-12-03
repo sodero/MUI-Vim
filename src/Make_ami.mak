@@ -88,10 +88,7 @@ endif
 # Vim 'huge' build with MUI GUI
 ifeq ($(BUILD),mui)
 CFLAGS += \
-	-DFEAT_GUI \
 	-DFEAT_GUI_MUI \
-	-DFEAT_BROWSE \
-	-DFEAT_TOOLBAR \
 	-DFEAT_HUGE
 SRC := \
 	gui.c \
