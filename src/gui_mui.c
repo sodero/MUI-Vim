@@ -1521,7 +1521,32 @@ static void VimConRemEvent(Class *cls, Object *obj, ULONG event)
 }
 
 //------------------------------------------------------------------------------
-// VimConMouseScrollEvent - Determine in which direction(s) we need to scroll.
+// VimConMouseModifiers - Vim mouse modifiers from IntuiMessage qualifiers
+// Input:                 Qualifier
+// Return:                MOUSE_SHIFT, MOUSE_CTRL and MOUSE_ALT bits
+//------------------------------------------------------------------------------
+static int VimConMouseModifiers(UWORD q)
+{
+    return ((q & (IEQUALIFIER_LSHIFT|IEQUALIFIER_RSHIFT)) ? MOUSE_SHIFT : 0) |
+        ((q & IEQUALIFIER_CONTROL) ? MOUSE_CTRL : 0) |
+        ((q & (IEQUALIFIER_LALT|IEQUALIFIER_RALT)) ? MOUSE_ALT : 0);
+}
+
+//------------------------------------------------------------------------------
+// VimConMouseOutside - Check if the pointer is outside the text area
+// Input:               Instance data, IntuiMessage
+// Return:              TRUE if outside, FALSE otherwise
+//------------------------------------------------------------------------------
+static int VimConMouseOutside(struct VimConData *my, struct IntuiMessage *im)
+{
+    // right and bottom are the last pixels inside.
+    return im->MouseX < my->left || im->MouseX > my->right ||
+        im->MouseY < my->top || im->MouseY > my->bottom;
+}
+
+//------------------------------------------------------------------------------
+// VimConMouseScrollEvent - Determine in which direction we need to scroll.
+//                          Only for a pointer outside the text area.
 // Input:                   IDCMP MOUSEMOVE event messaage
 // Return:                  Vim mouse scroll event
 //------------------------------------------------------------------------------
@@ -1529,12 +1554,12 @@ MUIDSP int VimConMouseScrollEvent(Class *cls, Object *obj,
     struct MUIP_HandleEvent *msg)
 {
     struct VimConData *my = INST_DATA(cls,obj);
-    int x = msg->imsg->MouseX, y = msg->imsg->MouseY, event =
-        (y - my->top < 0 ? MOUSE_4 : 0) |
-        (y - my->top >= my->height ? MOUSE_5 : 0) |
-        (x - my->left < 0 ? MOUSE_7 : 0) |
-        (x - my->left >= my->width ? MOUSE_6 : 0);
-    return event;
+    int x = msg->imsg->MouseX, y = msg->imsg->MouseY;
+
+    // One direction at a time, the codes don't combine (MOUSE_4 | MOUSE_7 is
+    // MOUSE_MOVE).
+    return y < my->top ? MOUSE_4 : y > my->bottom ? MOUSE_5 :
+        x < my->left ? MOUSE_7 : MOUSE_6;
 }
 
 //------------------------------------------------------------------------------
@@ -1547,11 +1572,9 @@ MUIDSP int VimConMouseMove(Class *cls, Object *obj,
 {
     struct VimConData *my = INST_DATA(cls,obj);
     static int x = 0, y = 0, tick = FALSE;
-    int out = msg->imsg->MouseX <= my->left || msg->imsg->MouseX >= my->right ||
-        msg->imsg->MouseY <= my->top || msg->imsg->MouseY >= my->bottom;
 
     // Replace MOUSEMOVE with INTUITICKS when we're outside
-    if(unlikely(out))
+    if(unlikely(VimConMouseOutside(my, msg->imsg)))
     {
         int event = VimConMouseScrollEvent(cls, obj, msg);
         gui_send_mouse_event(event, x, y, FALSE, 0);
@@ -1579,8 +1602,27 @@ MUIDSP int VimConMouseMove(Class *cls, Object *obj,
         }
     }
 
-    gui_send_mouse_event(MOUSE_DRAG, x, y, FALSE, 0);
+    gui_send_mouse_event(MOUSE_DRAG, x, y, FALSE,
+        VimConMouseModifiers(msg->imsg->Qualifier));
     return TRUE;
+}
+
+//------------------------------------------------------------------------------
+// VimConMouseRepeated - Check if a click comes within 'mousetime' of the
+//                       previous one
+// Input:                Time of this click, time of the previous one
+// Return:               TRUE if it does, FALSE otherwise
+//------------------------------------------------------------------------------
+static int VimConMouseRepeated(ULONG s, ULONG us, ULONG s0, ULONG us0)
+{
+    // Long ago, or the first click: don't overflow.
+    if(s < s0 || s - s0 > 60)
+    {
+        return FALSE;
+    }
+
+    long ms = (long) (s - s0) * 1000 + ((long) us - (long) us0) / 1000;
+    return ms >= 0 && ms < p_mouset;
 }
 
 //------------------------------------------------------------------------------
@@ -1591,33 +1633,56 @@ MUIDSP int VimConMouseMove(Class *cls, Object *obj,
 MUIDSP int VimConMouseHandleButton(Class *cls, Object *obj,
     struct MUIP_HandleEvent *msg)
 {
-    static int drag;
+    // The button that is down, and when each button was last pressed.
+    static int down = -1;
+    static ULONG secs[2], micros[2];
     struct VimConData *my = INST_DATA(cls,obj);
+    struct IntuiMessage *im = msg->imsg;
+    int button;
 
-    int out = msg->imsg->MouseX <= my->left || msg->imsg->MouseX >= my->right ||
-        msg->imsg->MouseY <= my->top || msg->imsg->MouseY >= my->bottom;
-
-    // Left button within region -> start dragging
-    if(msg->imsg->Code == SELECTDOWN && !out)
+    // The right button is for the menus.
+    switch(im->Code)
     {
-        drag = TRUE;
+        case SELECTDOWN: case SELECTUP: button = MOUSE_LEFT; break;
+        case MIDDLEDOWN: case MIDDLEUP: button = MOUSE_MIDDLE; break;
+        default: return FALSE;
+    }
+
+    int x = im->MouseX - my->left, y = im->MouseY - my->top,
+        mods = VimConMouseModifiers(im->Qualifier);
+
+    // Button pressed within region -> start dragging.  One button at a time,
+    // Vim ignores a second one.
+    if(!(im->Code & IECODE_UP_PREFIX))
+    {
+        if(down >= 0 || VimConMouseOutside(my, im))
+        {
+            return FALSE;
+        }
+
+        // Vim counts the clicks, it only needs to know if this one comes
+        // soon enough after the previous one.
+        int repeated = VimConMouseRepeated(im->Seconds, im->Micros,
+            secs[button], micros[button]);
+
+        secs[button] = im->Seconds;
+        micros[button] = im->Micros;
+        down = button;
         VimConAddEvent(cls, obj, IDCMP_MOUSEMOVE);
-        gui_send_mouse_event(MOUSE_LEFT, msg->imsg->MouseX - my->left,
-            msg->imsg->MouseY - my->top, FALSE, 0);
+        gui_send_mouse_event(button, x, y, repeated, mods);
         return TRUE;
     }
 
-    // Left button released -> stop dragging if we're doing so.
-    if(drag && msg->imsg->Code == SELECTUP)
+    // Button released -> stop dragging if we're doing so.
+    if(button != down)
     {
-        drag = FALSE;
-        VimConRemEvent(cls, obj, IDCMP_MOUSEMOVE|IDCMP_INTUITICKS);
-        gui_send_mouse_event(MOUSE_RELEASE, msg->imsg->MouseX - my->left,
-            msg->imsg->MouseY - my->top, FALSE, 0);
-        return TRUE;
+        return FALSE;
     }
 
-    return FALSE;
+    down = -1;
+    VimConRemEvent(cls, obj, IDCMP_MOUSEMOVE|IDCMP_INTUITICKS);
+    gui_send_mouse_event(MOUSE_RELEASE, x, y, FALSE, mods);
+    return TRUE;
 }
 
 //------------------------------------------------------------------------------
@@ -1675,22 +1740,26 @@ MUIDSP int VimConHandleRaw(struct VimConData *my, struct MUIP_HandleEvent *msg)
         case RAWKEY_PAGEDOWN: c = TO_SPECIAL('k', 'N'); break;
         case RAWKEY_NM_WHEEL_DOWN:
             gui_send_mouse_event(MOUSE_5, msg->imsg->MouseX - my->left,
-                                 msg->imsg->MouseY - my->top, FALSE, 0);
+                                 msg->imsg->MouseY - my->top, FALSE,
+                                 VimConMouseModifiers(msg->imsg->Qualifier));
             return TRUE;
 
         case RAWKEY_NM_WHEEL_UP:
             gui_send_mouse_event(MOUSE_4, msg->imsg->MouseX - my->left,
-                                 msg->imsg->MouseY - my->top, FALSE, 0);
+                                 msg->imsg->MouseY - my->top, FALSE,
+                                 VimConMouseModifiers(msg->imsg->Qualifier));
             return TRUE;
 
         case RAWKEY_NM_WHEEL_LEFT:
             gui_send_mouse_event(MOUSE_7, msg->imsg->MouseX - my->left,
-                                 msg->imsg->MouseY - my->top, FALSE, 0);
+                                 msg->imsg->MouseY - my->top, FALSE,
+                                 VimConMouseModifiers(msg->imsg->Qualifier));
             return TRUE;
 
         case RAWKEY_NM_WHEEL_RIGHT:
             gui_send_mouse_event(MOUSE_6, msg->imsg->MouseX - my->left,
-                                 msg->imsg->MouseY - my->top, FALSE, 0);
+                                 msg->imsg->MouseY - my->top, FALSE,
+                                 VimConMouseModifiers(msg->imsg->Qualifier));
             return TRUE;
 
         default: return FALSE;
