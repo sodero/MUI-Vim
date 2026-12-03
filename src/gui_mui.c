@@ -206,7 +206,7 @@ static void gui_mui_menu_change(int begin);
 CLASS_DEF(VimCon)
 {
     int cursor[3];
-    int block, state, blink, xdelta, ydelta, space, xd1, yd1, xd2, yd2, width,
+    int block, state, blink, xdelta, ydelta, xd1, yd1, xd2, yd2, width,
         height, left, right, top, bottom, fresh, xgrew, ygrew;
     struct BitMap *bm;
     struct RastPort rp;
@@ -990,9 +990,11 @@ METHOD(VimCon, DrawPartCursor, Row, Col, Width, Height, Color)
         return FALSE;
     }
 
+    // At the bottom of the cell, like other GUIs.  TxSpacing is horizontal,
+    // the cell has no spacing below the text.
     int x = msg->Col * my->xdelta, xs = msg->Width,
         y = msg->Row * my->ydelta + my->ydelta - msg->Height,
-        ys = msg->Height - my->space;
+        ys = msg->Height;
 
     if(unlikely(xs < 1 || ys < 1))
     {
@@ -1309,7 +1311,7 @@ MUIDSP IPTR VimConNew(Class *cls, Object *obj, struct opSet *msg)
     my->xgrew = my->ygrew = INT_MAX;
     my->state = MUIV_VimCon_State_Idle;
     my->block = FALSE;
-    my->blink = my->space = my->width =
+    my->blink = my->width =
     my->height = my->left = my->right =
     my->top = my->bottom = my->fresh = 0;
 #ifdef MUIVIM_FEAT_PENS
@@ -1393,7 +1395,6 @@ MUIDSP IPTR VimConSetupBitmap(Class *cls, Object *obj)
 
     my->xdelta = my->rp.TxWidth + my->rp.TxSpacing;
     my->ydelta = my->rp.TxHeight;
-    my->space = my->rp.TxSpacing;
     return TRUE;
 }
 
