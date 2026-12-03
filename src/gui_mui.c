@@ -634,13 +634,13 @@ METHOD(VimCon, Browse, Title, Drawer)
 }
 
 //------------------------------------------------------------------------------
-// VimConGetScreenDim - Get screen dimensions, or rather the dimensions of the
-//                      off screen buffer used to render text. This might not
-//                      be the same as the screen dimensions, but as far as
-//                      Vim is concerned, it is.
-// Input:               WidthPtr - IPTR * to contain (output) width
-//                      HeightPtr - IPTR * to contain (output) height
-// Return:              Buffer area
+// VimConGetScreenDim - Get the screen size as Vim wants it: Vim adds its base
+//                      size to the text area and checks that against this,
+//                      so give it the room the text area has on the screen
+//                      plus the base size.
+// Input:               WidthPtr - int * to contain (output) width
+//                      HeightPtr - int * to contain (output) height
+// Return:              Area
 //------------------------------------------------------------------------------
 METHOD(VimCon, GetScreenDim, WidthPtr, HeightPtr)
 {
@@ -648,15 +648,21 @@ METHOD(VimCon, GetScreenDim, WidthPtr, HeightPtr)
 
     // Not set up (iconified), the window can't change size now.  As far as
     // Vim is concerned the screen is exactly as big as the shell.
-    if(unlikely(!my->bm))
+    if(unlikely(!my->bm || !_window(me)))
     {
         *w = gui.num_cols * gui.char_width + gui_get_base_width();
         *h = gui.num_rows * gui.char_height + gui_get_base_height();
         return (*w) * (*h);
     }
 
-    *w = GetBitMapAttr(my->bm, BMA_WIDTH);
-    *h = GetBitMapAttr(my->bm, BMA_HEIGHT);
+    // The screen minus everything around the text area (window frame,
+    // toolbar, scrollbars).  SetShellSize keeps the window within the same
+    // screen size.
+    struct Window *win = _window(me);
+    struct Screen *s = win->WScreen;
+
+    *w = s->Width - (win->Width - _mwidth(me)) + gui_get_base_width();
+    *h = s->Height - (win->Height - _mheight(me)) + gui_get_base_height();
     return (*w) * (*h);
 }
 
