@@ -12,36 +12,12 @@ BUILD ?= mui
 
 TARGET := $(shell $(CC) -dumpmachine | cut -d '-' -f1,2)
 
-ENDIAN := \
-	$(shell echo | $(CC) -dM -E - | grep \
-	"__BYTE_ORDER__.*BIG*" > /dev/null && echo be || echo le)
-
+# The rest of the configuration is in os_amiga.h.  These two are here because
+# feature.h needs them for +profile and --startuptime, and vim.h includes
+# feature.h before os_amiga.h.
 CONFIG := \
 	-DHAVE_GETTIMEOFDAY \
-	-DHAVE_SYS_TIME_H \
-	-DHAVE_LOCALE_H \
-	-DHAVE_STDLIB_H \
-	-DHAVE_STRING_H \
-	-DHAVE_FCNTL_H \
-	-DHAVE_STRICMP \
-	-DHAVE_STRNICMP \
-	-DHAVE_STRPBRK \
-	-DHAVE_STRFTIME \
-	-DHAVE_SETENV \
-	-DHAVE_MEMSET \
-	-DHAVE_QSORT \
-	-DHAVE_DATE_TIME \
-	-DHAVE_STDARG_H \
-	-DHAVE_STDINT_H \
-	-DHAVE_MATH_H \
-	-DHAVE_AVAIL_MEM \
-	-DHAVE_ISNAN \
-	-DHAVE_ISINF \
-	-DHAVE_ERRNO_H
-
-ifeq ($(ENDIAN),be)
-CONFIG += -DWORDS_BIGENDIAN
-endif
+	-DHAVE_SYS_TIME_H
 
 # Latin-1 (\366 is o-umlaut), the default 'encoding' on Amiga.
 CUSTOM := \
@@ -60,7 +36,7 @@ CFLAGS := \
 
 ifeq ($(TARGET),ppc-amigaos)
 LDFLAGS = -lauto
-CFLAGS += -DHAVE_FSYNC -D__USE_INLINE__
+CFLAGS += -D__USE_INLINE__
 else
 ifeq ($(TARGET),m68k-amigaos)
 # Vim is too slow on a plain 68000 to be useful, require a 68020 or better.
@@ -71,16 +47,8 @@ CFLAGS += -noixemul -m68020-60
 LDFLAGS = -m68020-60 -ldebug -lm -noixemul -lsocket -Wl,-u,___stkinit
 else
 ifeq ($(TARGET),ppc-morphos)
-CFLAGS += -noixemul -DUSE_TMPNAM
+CFLAGS += -noixemul
 LDFLAGS = -ldebug -lm -noixemul
-else
-ifeq ($(TARGET),i386-aros)
-CFLAGS += -DHAVE_FSYNC
-else
-ifeq ($(TARGET),x86_64-aros)
-CFLAGS += -DHAVE_FSYNC
-endif
-endif
 endif
 endif
 endif

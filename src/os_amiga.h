@@ -16,6 +16,39 @@
 #define USE_TERM_CONSOLE
 #define OSPEED_EXTERN
 #define UP_BC_PC_EXTERN
+#define HAVE_AVAIL_MEM
+
+#ifndef HAVE_CONFIG_H
+# define HAVE_LOCALE_H
+# define HAVE_STDLIB_H
+# define HAVE_STRING_H
+# define HAVE_FCNTL_H
+# define HAVE_STRICMP
+# define HAVE_STRNICMP
+# define HAVE_STRPBRK
+# define HAVE_STRFTIME
+# define HAVE_SETENV
+# define HAVE_MEMSET
+# define HAVE_QSORT
+# if defined(__DATE__) && defined(__TIME__)
+#  define HAVE_DATE_TIME
+# endif
+# define HAVE_STDARG_H
+# define HAVE_STDINT_H
+# define HAVE_MATH_H
+# define HAVE_ISNAN
+# define HAVE_ISINF
+# define HAVE_ERRNO_H
+# if defined(__amigaos4__) || defined(__AROS__)
+#  define HAVE_FSYNC
+# endif
+# ifdef __MORPHOS__
+#  define USE_TMPNAM	// use tmpnam() instead of mktemp()
+# endif
+# if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+#  define WORDS_BIGENDIAN
+# endif
+#endif // HAVE_CONFIG_H
 
 #ifndef	DFLT_ERRORFILE
 # define DFLT_ERRORFILE		"errors.err"
