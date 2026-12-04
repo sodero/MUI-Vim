@@ -189,6 +189,7 @@ MUIDSP IPTR C ## F(Object *me UNUSED, struct C ## Data *my UNUSED)
 //------------------------------------------------------------------------------
 static Object *App, *Win, *Con, *Mnu, *Tlb, *Lsg, *Bsg, *Rsg;
 static void gui_mui_menu_change(int begin);
+static void gui_mui_findrepl_do(int type);
 
 //------------------------------------------------------------------------------
 // AmigaOS 3 has no RGB rastport pens and cannot rely on cybergraphics.library
@@ -207,7 +208,7 @@ CLASS_DEF(VimCon)
 {
     int cursor[3];
     int block, state, blink, xdelta, ydelta, xd1, yd1, xd2, yd2, width,
-        height, left, right, top, bottom, fresh, xgrew, ygrew;
+        height, left, right, top, bottom, fresh, xgrew, ygrew, findrepl;
     struct BitMap *bm;
     struct RastPort rp;
     struct MUI_EventHandlerNode event;
@@ -1586,7 +1587,7 @@ MUIDSP IPTR VimConNew(Class *cls, Object *obj, struct opSet *msg)
     my->block = FALSE;
     my->blink = my->width =
     my->height = my->left = my->right =
-    my->top = my->bottom = my->fresh = 0;
+    my->top = my->bottom = my->fresh = my->findrepl = 0;
 #ifdef MUIVIM_FEAT_PENS
     my->cm = NULL;
     my->pens = 0;
@@ -2284,6 +2285,20 @@ METHOD0(VimCon, Yield)
 }
 
 //------------------------------------------------------------------------------
+// VimConFindRepl - A button in the find or replace dialog was pressed, search
+//                  or replace when GetState is called after the MUI message
+//                  loop
+// Input:           Type - FRD_FINDNEXT, FRD_R_FINDNEXT, FRD_REPLACE or
+//                         FRD_REPLACEALL
+// Return:          TRUE
+//------------------------------------------------------------------------------
+METHOD(VimCon, FindRepl, Type)
+{
+    my->findrepl = (int) msg->Type;
+    return TRUE;
+}
+
+//------------------------------------------------------------------------------
 // VimConGetState - Why did we wake up?
 // Input:           -
 // Return:          MUIV_VimCon_GetState_(Idle|Input|Timeout|Unknown)
@@ -2332,6 +2347,14 @@ METHOD0(VimCon, GetState)
             my->xgrew = my->ygrew = INT_MAX;
             MUI_Redraw(me, MADF_DRAWUPDATE);
         }
+    }
+
+    // A button in the find or replace dialog was pressed.
+    if(unlikely(my->findrepl))
+    {
+        int type = my->findrepl;
+        my->findrepl = 0;
+        gui_mui_findrepl_do(type);
     }
 
     // Can't idle and X at the same time
@@ -2628,6 +2651,7 @@ DISPATCH(VimCon)
         case M_ID(VimCon, DrawString): return M_FN(VimCon, DrawString);
         case M_ID(VimCon, FillBlock): return M_FN(VimCon, FillBlock);
         case M_ID(VimCon, Flush): return M_FN0(VimCon, Flush);
+        case M_ID(VimCon, FindRepl): return M_FN(VimCon, FindRepl);
         case M_ID(VimCon, Focus): return M_FN(VimCon, Focus);
         case M_ID(VimCon, GetScreenDim): return M_FN(VimCon, GetScreenDim);
         case M_ID(VimCon, SetShellSize): return M_FN(VimCon, SetShellSize);
@@ -4750,6 +4774,309 @@ int gui_mch_dialog(int type UNUSED, char_u *title, char_u *message,
 {
     return (int) DoMethod(Con, M_ID(VimCon, Dialog), (IPTR) title,
         (IPTR) message, (IPTR) buttons, (IPTR) def_but, (IPTR) textfield);
+}
+
+//------------------------------------------------------------------------------
+// The find (0) and the replace (1) dialog, created when first used and kept
+// until the application is disposed of.
+//------------------------------------------------------------------------------
+static struct
+{
+    Object *win, *what, *with, *wword, *mcase, *dir;
+} Frd[2];
+
+//------------------------------------------------------------------------------
+// gui_mui_findrepl_button - Create a button for the find and replace dialogs
+// Input:                    label - Label, the character after DLG_HOTKEY_CHAR
+//                                   or '_' is the hotkey
+// Return:                   The button, NULL on failure
+//------------------------------------------------------------------------------
+static Object *gui_mui_findrepl_button(char *label)
+{
+    char_u *lbl = vim_strsave((char_u *) label);
+
+    if(unlikely(!lbl))
+    {
+        return NULL;
+    }
+
+    // MUI marks the hotkey with '_'.
+    for(char_u *p = lbl; *p != NUL; p++)
+    {
+        if(*p == DLG_HOTKEY_CHAR)
+        {
+            *p = '_';
+        }
+    }
+
+    // The text object has its own copy of the label.
+    Object *btn = MUI_MakeObject(MUIO_Button, (IPTR) lbl);
+    vim_free(lbl);
+
+    if(likely(btn))
+    {
+        set(btn, MUIA_CycleChain, TRUE);
+    }
+
+    return btn;
+}
+
+//------------------------------------------------------------------------------
+// gui_mui_findrepl_string - Create a text field for the find and replace
+//                           dialogs
+// Input:                    -
+// Return:                   The text field, NULL on failure
+//------------------------------------------------------------------------------
+static Object *gui_mui_findrepl_string(void)
+{
+    return MUI_NewObject(MUIC_String,
+        (IPTR) MUIA_Frame, (IPTR) MUIV_Frame_String,
+        (IPTR) MUIA_CycleChain, (IPTR) TRUE,
+        (IPTR) MUIA_String_MaxLen, (IPTR) IOSIZE,
+        TAG_END);
+}
+
+//------------------------------------------------------------------------------
+// gui_mui_findrepl_create - Create the find or the replace dialog
+// Input:                    repl - TRUE for the replace dialog
+// Return:                   TRUE on success, FALSE otherwise
+//------------------------------------------------------------------------------
+static int gui_mui_findrepl_create(int repl)
+{
+    // MUI doesn't copy the radio labels.
+    static STRPTR dir[3];
+    dir[0] = (STRPTR) _("Up");
+    dir[1] = (STRPTR) _("Down");
+    dir[2] = NULL;
+
+    Object *find, *one = NULL, *all = NULL, *close;
+    char *what = _("Find what:"), *with = _("Replace with:"),
+         *wword = _("Match whole word only"), *mcase = _("Match case");
+
+    // If this fails, MUI disposes of all the objects created for it.
+    Object *win = MUI_NewObject(MUIC_Window,
+        (IPTR) MUIA_Window_Title, (IPTR) (repl ?
+            _("VIM - Search and Replace...") : _("VIM - Search...")),
+        (IPTR) MUIA_Window_ID,
+            (IPTR) (repl ? MAKE_ID('V','R','E','P') : MAKE_ID('V','F','N','D')),
+        (IPTR) MUIA_Window_RefWindow, (IPTR) Win,
+        (IPTR) MUIA_Window_LeftEdge, (IPTR) MUIV_Window_LeftEdge_Centered,
+        (IPTR) MUIA_Window_TopEdge, (IPTR) MUIV_Window_TopEdge_Centered,
+        (IPTR) MUIA_Window_RootObject, (IPTR) MUI_NewObject(MUIC_Group,
+            (IPTR) MUIA_Group_Horiz, (IPTR) TRUE,
+            // Text fields, check marks and direction.
+            (IPTR) MUIA_Group_Child, (IPTR) MUI_NewObject(MUIC_Group,
+                (IPTR) MUIA_Group_Child, (IPTR) MUI_NewObject(MUIC_Group,
+                    (IPTR) MUIA_Group_Columns, (IPTR) 2,
+                    (IPTR) MUIA_Group_Child, (IPTR) MUI_MakeObject(MUIO_Label,
+                        (IPTR) what, (IPTR) MUIO_Label_DoubleFrame),
+                    (IPTR) MUIA_Group_Child,
+                        (IPTR) (Frd[repl].what = gui_mui_findrepl_string()),
+                    (IPTR) (repl ? MUIA_Group_Child : TAG_IGNORE),
+                        (IPTR) (repl ? MUI_MakeObject(MUIO_Label, (IPTR) with,
+                        (IPTR) MUIO_Label_DoubleFrame) : NULL),
+                    (IPTR) (repl ? MUIA_Group_Child : TAG_IGNORE),
+                        (IPTR) (repl ? (Frd[repl].with =
+                        gui_mui_findrepl_string()) : NULL),
+                    TAG_END),
+                (IPTR) MUIA_Group_Child, (IPTR) MUI_NewObject(MUIC_Group,
+                    (IPTR) MUIA_Group_Horiz, (IPTR) TRUE,
+                    (IPTR) MUIA_Group_Child, (IPTR) MUI_NewObject(MUIC_Group,
+                        (IPTR) MUIA_Group_Columns, (IPTR) 2,
+                        (IPTR) MUIA_Group_Child, (IPTR) (Frd[repl].wword =
+                            MUI_MakeObject(MUIO_Checkmark, (IPTR) wword)),
+                        (IPTR) MUIA_Group_Child, (IPTR) MUI_MakeObject(
+                            MUIO_Label, (IPTR) wword, (IPTR)
+                            (MUIO_Label_SingleFrame | MUIO_Label_LeftAligned)),
+                        (IPTR) MUIA_Group_Child, (IPTR) (Frd[repl].mcase =
+                            MUI_MakeObject(MUIO_Checkmark, (IPTR) mcase)),
+                        (IPTR) MUIA_Group_Child, (IPTR) MUI_MakeObject(
+                            MUIO_Label, (IPTR) mcase, (IPTR)
+                            (MUIO_Label_SingleFrame | MUIO_Label_LeftAligned)),
+                        TAG_END),
+                    (IPTR) MUIA_Group_Child, (IPTR) (Frd[repl].dir =
+                        MUI_NewObject(MUIC_Radio,
+                        (IPTR) MUIA_Frame, (IPTR) MUIV_Frame_Group,
+                        (IPTR) MUIA_FrameTitle, (IPTR) _("Direction"),
+                        (IPTR) MUIA_Radio_Entries, (IPTR) dir,
+                        (IPTR) MUIA_Radio_Active, (IPTR) 1,
+                        (IPTR) MUIA_CycleChain, (IPTR) TRUE,
+                        TAG_END)),
+                    TAG_END),
+                TAG_END),
+            // Buttons, "Close" at the bottom.
+            (IPTR) MUIA_Group_Child, (IPTR) MUI_NewObject(MUIC_Group,
+                (IPTR) MUIA_Group_Child,
+                    (IPTR) (find = gui_mui_findrepl_button(_("Find &Next"))),
+                (IPTR) (repl ? MUIA_Group_Child : TAG_IGNORE),
+                    (IPTR) (repl ? (one = gui_mui_findrepl_button(
+                    _("&Replace"))) : NULL),
+                (IPTR) (repl ? MUIA_Group_Child : TAG_IGNORE),
+                    (IPTR) (repl ? (all = gui_mui_findrepl_button(
+                    _("Replace &All"))) : NULL),
+                (IPTR) MUIA_Group_Child,
+                    (IPTR) MUI_NewObject(MUIC_Rectangle, TAG_END),
+                (IPTR) MUIA_Group_Child,
+                    (IPTR) (close = gui_mui_findrepl_button(_("_Close"))),
+                TAG_END),
+            TAG_END),
+        TAG_END);
+
+    if(unlikely(!win))
+    {
+        // The objects are gone, don't leave pointers to them.
+        Frd[repl].what = Frd[repl].with = Frd[repl].wword = Frd[repl].mcase =
+            Frd[repl].dir = NULL;
+        return FALSE;
+    }
+
+    Frd[repl].win = win;
+
+    // <Esc>, the close gadget and "Close" hide the dialog.
+    DoMethod(win, MUIM_Notify, (IPTR) MUIA_Window_CloseRequest, (IPTR) TRUE,
+        (IPTR) MUIV_Notify_Self, (IPTR) 3, (IPTR) MUIM_Set,
+        (IPTR) MUIA_Window_Open, (IPTR) FALSE);
+    DoMethod(close, MUIM_Notify, (IPTR) MUIA_Pressed, (IPTR) FALSE,
+        (IPTR) win, (IPTR) 3, (IPTR) MUIM_Set, (IPTR) MUIA_Window_Open,
+        (IPTR) FALSE);
+
+    // The buttons search and replace when Vim gets control back.
+    DoMethod(find, MUIM_Notify, (IPTR) MUIA_Pressed, (IPTR) FALSE,
+        (IPTR) Con, (IPTR) 2, (IPTR) M_ID(VimCon, FindRepl),
+        (IPTR) (repl ? FRD_R_FINDNEXT : FRD_FINDNEXT));
+
+    if(repl)
+    {
+        DoMethod(one, MUIM_Notify, (IPTR) MUIA_Pressed, (IPTR) FALSE,
+            (IPTR) Con, (IPTR) 2, (IPTR) M_ID(VimCon, FindRepl),
+            (IPTR) FRD_REPLACE);
+        DoMethod(all, MUIM_Notify, (IPTR) MUIA_Pressed, (IPTR) FALSE,
+            (IPTR) Con, (IPTR) 2, (IPTR) M_ID(VimCon, FindRepl),
+            (IPTR) FRD_REPLACEALL);
+
+        // <CR> in "Find what" goes to "Replace with", <CR> there finds the
+        // next match, as in GTK.
+        DoMethod(Frd[repl].what, MUIM_Notify, (IPTR) MUIA_String_Acknowledge,
+            (IPTR) MUIV_EveryTime, (IPTR) win, (IPTR) 3, (IPTR) MUIM_Set,
+            (IPTR) MUIA_Window_ActiveObject, (IPTR) Frd[repl].with);
+        DoMethod(Frd[repl].with, MUIM_Notify, (IPTR) MUIA_String_Acknowledge,
+            (IPTR) MUIV_EveryTime, (IPTR) Con, (IPTR) 2,
+            (IPTR) M_ID(VimCon, FindRepl), (IPTR) FRD_R_FINDNEXT);
+    }
+    else
+    {
+        // <CR> in "Find what" finds the next match.
+        DoMethod(Frd[repl].what, MUIM_Notify, (IPTR) MUIA_String_Acknowledge,
+            (IPTR) MUIV_EveryTime, (IPTR) Con, (IPTR) 2,
+            (IPTR) M_ID(VimCon, FindRepl), (IPTR) FRD_FINDNEXT);
+    }
+
+    DoMethod(App, OM_ADDMEMBER, win);
+    return TRUE;
+}
+
+//------------------------------------------------------------------------------
+// gui_mui_findrepl_open - Open the find or the replace dialog, or bring it to
+//                         the front
+// Input:                  arg - Text to find, empty for the last search
+//                               pattern
+//                         repl - TRUE for the replace dialog
+// Return:                 -
+//------------------------------------------------------------------------------
+static void gui_mui_findrepl_open(char_u *arg, int repl)
+{
+    int fresh = !Frd[repl].win;
+
+    if(unlikely(fresh && !gui_mui_findrepl_create(repl)))
+    {
+        return;
+    }
+
+    int wword = FALSE, mcase = !p_ic;
+    char_u *text = get_find_dialog_text(arg, &wword, &mcase);
+
+    // Keep what the dialog had when there's nothing to find, as GTK does.
+    if(text || fresh)
+    {
+        set(Frd[repl].wword, MUIA_Selected, wword);
+        set(Frd[repl].mcase, MUIA_Selected, mcase);
+    }
+
+    if(text)
+    {
+        set(Frd[repl].what, MUIA_String_Contents, text);
+        vim_free(text);
+    }
+
+    set(Frd[repl].win, MUIA_Window_Open, TRUE);
+    DoMethod(Frd[repl].win, MUIM_Window_ToFront);
+    set(Frd[repl].win, MUIA_Window_Activate, TRUE);
+
+    // Type what to find, or in the replace dialog what to replace it with if
+    // there is something to find.
+    STRPTR what = NULL;
+    get(Frd[repl].what, MUIA_String_Contents, &what);
+    set(Frd[repl].win, MUIA_Window_ActiveObject,
+        repl && what && *what ? Frd[repl].with : Frd[repl].what);
+}
+
+//------------------------------------------------------------------------------
+// gui_mui_findrepl_do - Search or replace as asked by a button in the find or
+//                       the replace dialog
+// Input:                type - FRD_FINDNEXT, FRD_R_FINDNEXT, FRD_REPLACE or
+//                              FRD_REPLACEALL
+// Return:               -
+//------------------------------------------------------------------------------
+static void gui_mui_findrepl_do(int type)
+{
+    int repl = type != FRD_FINDNEXT;
+
+    if(unlikely(!Frd[repl].win))
+    {
+        return;
+    }
+
+    STRPTR what = NULL, with = NULL;
+    IPTR wword = FALSE, mcase = FALSE, dir = 1;
+
+    get(Frd[repl].what, MUIA_String_Contents, &what);
+    get(Frd[repl].wword, MUIA_Selected, &wword);
+    get(Frd[repl].mcase, MUIA_Selected, &mcase);
+    get(Frd[repl].dir, MUIA_Radio_Active, &dir);
+
+    if(repl)
+    {
+        get(Frd[repl].with, MUIA_String_Contents, &with);
+    }
+
+    if(likely(what))
+    {
+        gui_do_findrepl(type | (wword ? FRD_WHOLE_WORD : 0) |
+            (mcase ? FRD_MATCH_CASE : 0), (char_u *) what, (char_u *) with,
+            dir == 1);
+    }
+}
+
+//------------------------------------------------------------------------------
+// gui_mch_find_dialog - ":promptfind", open the find dialog.
+//------------------------------------------------------------------------------
+void gui_mch_find_dialog(exarg_T *eap)
+{
+    if(gui.in_use)
+    {
+        gui_mui_findrepl_open(eap->arg, FALSE);
+    }
+}
+
+//------------------------------------------------------------------------------
+// gui_mch_replace_dialog - ":promptrepl", open the replace dialog.
+//------------------------------------------------------------------------------
+void gui_mch_replace_dialog(exarg_T *eap)
+{
+    if(gui.in_use)
+    {
+        gui_mui_findrepl_open(eap->arg, TRUE);
+    }
 }
 
 //------------------------------------------------------------------------------
