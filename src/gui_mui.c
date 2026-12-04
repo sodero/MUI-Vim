@@ -634,6 +634,212 @@ METHOD(VimCon, Browse, Title, Drawer)
 }
 
 //------------------------------------------------------------------------------
+// VimConDialog - Open a modal dialog with a message and buttons
+// Input:         Title - Title of the dialog window, NULL for the default
+//                Message - Text to show, lines separated by '\n'
+//                Buttons - Button labels separated by DLG_BUTTON_SEP, the
+//                          character after DLG_HOTKEY_CHAR is the hotkey
+//                Default - Number (from 1) of the button that <CR> presses,
+//                          0 for none
+// Return:        Number (from 1) of the button pressed, 0 if the dialog was
+//                cancelled, -1 on failure
+//------------------------------------------------------------------------------
+// Return ID of the close request, button n returns this + n.
+#define MUIV_VimCon_Dialog_ID MAKE_ID('V','D','L','G')
+METHOD(VimCon, Dialog, Title, Message, Buttons, Default)
+{
+    // The labels are made in place, they are never longer than the input.
+    char_u *buf = vim_strsave((char_u *) msg->Buttons);
+
+    if(unlikely(!buf))
+    {
+        return (IPTR) -1;
+    }
+
+    // The buttons go in a row, unless 'guioptions' has 'v'.
+    Object *grp = MUI_NewObject(MUIC_Group,
+        (IPTR) MUIA_Group_Horiz,
+            (IPTR) (vim_strchr(p_go, GO_VERTICAL) == NULL),
+        TAG_END);
+
+    if(unlikely(!grp))
+    {
+        vim_free(buf);
+        return (IPTR) -1;
+    }
+
+    Object *act = NULL;
+    IPTR cnt = 0;
+
+    for(char_u *p = buf; p;)
+    {
+        char_u *lbl = p, *d = p;
+        int key = NUL;
+
+        while(*p != NUL && *p != DLG_BUTTON_SEP)
+        {
+            // Drop a single DLG_HOTKEY_CHAR and use the character after it as
+            // the hotkey, a double one is a literal DLG_HOTKEY_CHAR.
+            if(*p == DLG_HOTKEY_CHAR && *++p != DLG_HOTKEY_CHAR)
+            {
+                if(key == NUL && *p != NUL && *p != DLG_BUTTON_SEP &&
+                    (*mb_ptr2len)(p) == 1)
+                {
+                    key = *p;
+                }
+
+                continue;
+            }
+
+            int len = (*mb_ptr2len)(p);
+            mch_memmove(d, p, len);
+            d += len;
+            p += len;
+        }
+
+        // Find the next label before terminating this one, d can be at the
+        // separator.
+        p = *p == DLG_BUTTON_SEP ? p + 1 : NULL;
+        *d = NUL;
+
+        // The same as the KeyButton() macro, hotkeys work without a qualifier.
+        Object *btn = MUI_NewObject(MUIC_Text,
+            (IPTR) MUIA_Frame, (IPTR) MUIV_Frame_Button,
+            (IPTR) MUIA_Background, (IPTR) MUII_ButtonBack,
+            (IPTR) MUIA_Font, (IPTR) MUIV_Font_Button,
+            (IPTR) MUIA_InputMode, (IPTR) MUIV_InputMode_RelVerify,
+            (IPTR) MUIA_CycleChain, (IPTR) TRUE,
+            (IPTR) MUIA_Text_PreParse, (IPTR) "\33c",
+            (IPTR) MUIA_Text_Contents, (IPTR) lbl,
+            (IPTR) MUIA_Text_HiChar, (IPTR) key,
+            (IPTR) MUIA_ControlChar, (IPTR) TOLOWER_LOC(key),
+            TAG_END);
+
+        if(unlikely(!btn))
+        {
+            MUI_DisposeObject(grp);
+            vim_free(buf);
+            return (IPTR) -1;
+        }
+
+        DoMethod(grp, OM_ADDMEMBER, btn);
+        DoMethod(btn, MUIM_Notify, (IPTR) MUIA_Pressed, (IPTR) FALSE,
+            (IPTR) App, (IPTR) 2, (IPTR) MUIM_Application_ReturnID,
+            (IPTR) (MUIV_VimCon_Dialog_ID + ++cnt));
+
+        if(cnt == msg->Default)
+        {
+            act = btn;
+        }
+    }
+
+    // The text objects have their own copies of the labels.
+    vim_free(buf);
+
+    // If this fails, MUI disposes of the objects created so far, grp too.
+    Object *dlg = MUI_NewObject(MUIC_Window,
+        (IPTR) MUIA_Window_Title,
+            (IPTR) (msg->Title ? msg->Title : (IPTR) _("Vim dialog")),
+        (IPTR) MUIA_Window_RefWindow, (IPTR) Win,
+        (IPTR) MUIA_Window_LeftEdge, (IPTR) MUIV_Window_LeftEdge_Centered,
+        (IPTR) MUIA_Window_TopEdge, (IPTR) MUIV_Window_TopEdge_Centered,
+        (IPTR) MUIA_Window_RootObject, (IPTR) MUI_NewObject(MUIC_Group,
+            (IPTR) MUIA_Group_Child, (IPTR) MUI_NewObject(MUIC_Text,
+                (IPTR) MUIA_Frame, (IPTR) MUIV_Frame_Text,
+                (IPTR) MUIA_Background, (IPTR) MUII_TextBack,
+                (IPTR) MUIA_Text_Contents, (IPTR) msg->Message,
+                TAG_END),
+            (IPTR) MUIA_Group_Child, (IPTR) grp,
+            TAG_END),
+        TAG_END);
+
+    if(unlikely(!dlg))
+    {
+        return (IPTR) -1;
+    }
+
+    // <Esc> and the close gadget cancel the dialog.
+    DoMethod(dlg, MUIM_Notify, (IPTR) MUIA_Window_CloseRequest, (IPTR) TRUE,
+        (IPTR) App, (IPTR) 2, (IPTR) MUIM_Application_ReturnID,
+        (IPTR) MUIV_VimCon_Dialog_ID);
+
+    // Windows don't open while the application is iconified, and Vim waits
+    // for the answer.
+    set(App, MUIA_Application_Iconified, FALSE);
+    DoMethod(App, OM_ADDMEMBER, dlg);
+
+    // Put the Vim window, not the application, to sleep while the dialog is
+    // open.
+    set(Win, MUIA_Window_Sleep, TRUE);
+    set(dlg, MUIA_Window_Open, TRUE);
+
+    IPTR res = (IPTR) -1, opened = FALSE, sig = 0;
+    BOOL quit = FALSE, brk = FALSE;
+    get(dlg, MUIA_Window_Open, &opened);
+
+    if(likely(opened))
+    {
+        if(act)
+        {
+            set(dlg, MUIA_Window_ActiveObject, act);
+        }
+
+        // Run the message loop until the dialog is answered.  A quit request
+        // or a break signal cancels the dialog, and is passed on afterwards
+        // to the main loop in gui_mch_wait_for_chars().
+        while(res == (IPTR) -1)
+        {
+            IPTR id = DoMethod(App, MUIM_Application_NewInput, &sig);
+
+            if(id >= MUIV_VimCon_Dialog_ID && id <= MUIV_VimCon_Dialog_ID + cnt)
+            {
+                res = id - MUIV_VimCon_Dialog_ID;
+            }
+            else if(unlikely(id == (IPTR) MUIV_Application_ReturnID_Quit))
+            {
+                quit = TRUE;
+                res = 0;
+            }
+            else if(likely(sig))
+            {
+                sig = Wait(sig | SIGBREAKF_CTRL_C);
+
+                if(unlikely(sig & SIGBREAKF_CTRL_C))
+                {
+                    brk = TRUE;
+                    res = 0;
+                }
+            }
+        }
+
+        set(dlg, MUIA_Window_Open, FALSE);
+    }
+
+    set(Win, MUIA_Window_Sleep, FALSE);
+    DoMethod(App, OM_REMMEMBER, dlg);
+    MUI_DisposeObject(dlg);
+
+    if(likely(opened))
+    {
+        // Give the keyboard back to Vim.
+        set(Win, MUIA_Window_Activate, TRUE);
+    }
+
+    if(unlikely(quit))
+    {
+        DoMethod(App, MUIM_Application_ReturnID,
+            (IPTR) MUIV_Application_ReturnID_Quit);
+    }
+
+    if(unlikely(brk))
+    {
+        SetSignal(SIGBREAKF_CTRL_C, SIGBREAKF_CTRL_C);
+    }
+
+    return res;
+}
+
+//------------------------------------------------------------------------------
 // VimConGetScreenDim - Get the screen size as Vim wants it: Vim adds its base
 //                      size to the text area and checks that against this,
 //                      so give it the room the text area has on the screen
@@ -2348,6 +2554,7 @@ DISPATCH(VimCon)
         case M_ID(VimCon, Copy): return M_FN(VimCon, Copy);
         case M_ID(VimCon, Clear): return M_FN0(VimCon, Clear);
         case M_ID(VimCon, DeleteLines): return M_FN(VimCon, DeleteLines);
+        case M_ID(VimCon, Dialog): return M_FN(VimCon, Dialog);
         case M_ID(VimCon, DrawHollowCursor):
             return M_FN(VimCon, DrawHollowCursor);
         case M_ID(VimCon, DrawPartCursor): return M_FN(VimCon, DrawPartCursor);
@@ -4373,6 +4580,25 @@ char_u *gui_mch_browse(int saving UNUSED, char_u *title, char_u *dflt UNUSED,
 {
     return (char_u *) DoMethod(Con, M_ID(VimCon, Browse), (IPTR) title,
         (IPTR) initdir);
+}
+
+//------------------------------------------------------------------------------
+// gui_mch_dialog - Put up a dialog with a message and buttons.
+// Returns the number of the button pressed (from 1), 0 if the dialog was
+// cancelled, or -1 on failure.
+// type             not used (type of dialog, for the icon)
+// title            title for the window, NULL for the default
+// message          text to show
+// buttons          button labels separated by DLG_BUTTON_SEP
+// def_but          number of the button that <CR> presses, 0 for none
+// textfield        not used (text for a text field)
+// ex_cmd           not used
+//------------------------------------------------------------------------------
+int gui_mch_dialog(int type UNUSED, char_u *title, char_u *message,
+    char_u *buttons, int def_but, char_u *textfield UNUSED, int ex_cmd UNUSED)
+{
+    return (int) DoMethod(Con, M_ID(VimCon, Dialog), (IPTR) title,
+        (IPTR) message, (IPTR) buttons, (IPTR) def_but);
 }
 
 //------------------------------------------------------------------------------
