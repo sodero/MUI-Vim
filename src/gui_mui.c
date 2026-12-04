@@ -5014,14 +5014,11 @@ int gui_mch_haskey(char_u *name UNUSED)
 }
 
 //------------------------------------------------------------------------------
-// gui_mch_iconify - Not supported
+// gui_mch_iconify - Iconify the application (Ctrl-Z, :suspend)
 //------------------------------------------------------------------------------
 void gui_mch_iconify(void)
 {
-    // For some reason this causes a crash on OS4. Disable for now.
-#ifndef __amigaos4__
     set(App, MUIA_Application_Iconified, TRUE);
-#endif
 }
 
 //------------------------------------------------------------------------------
