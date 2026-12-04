@@ -187,9 +187,24 @@ MUIDSP IPTR C ## F(Object *me UNUSED, struct C ## Data *my UNUSED)
 
 //------------------------------------------------------------------------------
 //------------------------------------------------------------------------------
-static Object *App, *Win, *Con, *Mnu, *Tlb, *Lsg, *Bsg, *Rsg;
+static Object *App, *Win, *Con, *Mnu, *Tlb, *Lsg, *Bsg, *Rsg, *Tbg, *Tbm;
 static void gui_mui_menu_change(int begin);
 static void gui_mui_findrepl_do(int type);
+
+//------------------------------------------------------------------------------
+// The tab pages line, a Register with an empty page for each tab page in Tbg.
+// MUI 3.8 and Zune only take the titles when the Register is created, so it's
+// created again when they change.
+//------------------------------------------------------------------------------
+static struct
+{
+    Object *reg;    // Register
+    char **titles;  // NULL terminated titles of reg, NULL for the first one
+    int first;      // Index of the tab page in the first page of reg
+    int count;      // Number of pages in reg, 0 for the first one
+} Tab;
+static Object *gui_mui_tabline_reg(char **titles, int count, int active);
+static void gui_mui_tabline_free(char **titles);
 
 //------------------------------------------------------------------------------
 // AmigaOS 3 has no RGB rastport pens and cannot rely on cybergraphics.library
@@ -208,7 +223,8 @@ CLASS_DEF(VimCon)
 {
     int cursor[3];
     int block, state, blink, xdelta, ydelta, xd1, yd1, xd2, yd2, width,
-        height, left, right, top, bottom, fresh, xgrew, ygrew, findrepl;
+        height, left, right, top, bottom, fresh, xgrew, ygrew, findrepl,
+        tabsel, tabmenu;
     struct BitMap *bm;
     struct RastPort rp;
     struct MUI_EventHandlerNode event;
@@ -1588,6 +1604,7 @@ MUIDSP IPTR VimConNew(Class *cls, Object *obj, struct opSet *msg)
     my->blink = my->width =
     my->height = my->left = my->right =
     my->top = my->bottom = my->fresh = my->findrepl = 0;
+    my->tabsel = my->tabmenu = 0;
 #ifdef MUIVIM_FEAT_PENS
     my->cm = NULL;
     my->pens = 0;
@@ -2299,6 +2316,35 @@ METHOD(VimCon, FindRepl, Type)
 }
 
 //------------------------------------------------------------------------------
+// VimConTabSel - A tab was clicked, go to its tab page when GetState is called
+//                after the MUI message loop
+// Input:         -
+// Return:        TRUE
+//------------------------------------------------------------------------------
+METHOD0(VimCon, TabSel)
+{
+    IPTR page = 0;
+    get(Tab.reg, MUIA_Group_ActivePage, &page);
+    my->tabsel = Tab.first + (int) page + 1;
+    return TRUE;
+}
+
+//------------------------------------------------------------------------------
+// VimConTabMenu - An item in the tab pages line menu was chosen, act on it
+//                 when GetState is called after the MUI message loop
+// Input:          Item - Menuitem, TABLINE_MENU_CLOSE, TABLINE_MENU_NEW or
+//                        TABLINE_MENU_OPEN in MUIA_UserData
+// Return:         TRUE
+//------------------------------------------------------------------------------
+METHOD(VimCon, TabMenu, Item)
+{
+    IPTR event = 0;
+    get((Object *) msg->Item, MUIA_UserData, &event);
+    my->tabmenu = (int) event;
+    return TRUE;
+}
+
+//------------------------------------------------------------------------------
 // VimConGetState - Why did we wake up?
 // Input:           -
 // Return:          MUIV_VimCon_GetState_(Idle|Input|Timeout|Unknown)
@@ -2355,6 +2401,27 @@ METHOD0(VimCon, GetState)
         int type = my->findrepl;
         my->findrepl = 0;
         gui_mui_findrepl_do(type);
+    }
+
+    // A tab was clicked, or the tab pages line menu used.  This is input like
+    // a key press, unless Vim can't change tab pages now.
+    if(unlikely(my->tabsel))
+    {
+        int nr = my->tabsel;
+        my->tabsel = 0;
+
+        if(send_tabline_event(nr))
+        {
+            my->state |= MUIV_VimCon_State_Yield;
+        }
+    }
+
+    if(unlikely(my->tabmenu))
+    {
+        int event = my->tabmenu;
+        my->tabmenu = 0;
+        send_tabline_menu_event(0, event);
+        my->state |= MUIV_VimCon_State_Yield;
     }
 
     // Can't idle and X at the same time
@@ -2671,6 +2738,8 @@ DISPATCH(VimCon)
         case M_ID(VimCon, SetTitle): return M_FN(VimCon, SetTitle);
         case M_ID(VimCon, StartBlink): return M_FN0(VimCon, StartBlink);
         case M_ID(VimCon, StopBlink): return M_FN0(VimCon, StopBlink);
+        case M_ID(VimCon, TabMenu): return M_FN(VimCon, TabMenu);
+        case M_ID(VimCon, TabSel): return M_FN0(VimCon, TabSel);
         case M_ID(VimCon, Ticker): return M_FN0(VimCon, Ticker);
         case M_ID(VimCon, Timeout): return M_FN0(VimCon, Timeout);
         //----------------------------------------------------------------------
@@ -4130,6 +4199,26 @@ int gui_mch_init(void)
 #endif
         );
 
+    // The tab pages line menu.  MUI doesn't dispose context menus, we do that
+    // in gui_mch_exit.
+    Tbm = MUI_NewObject(MUIC_Menustrip,
+        (IPTR) MUIA_Family_Child, (IPTR) MUI_NewObject(MUIC_Menu,
+            (IPTR) MUIA_Menu_Title, (IPTR) "Vim",
+            (IPTR) MUIA_Family_Child, (IPTR) MUI_NewObject(MUIC_Menuitem,
+                (IPTR) MUIA_Menuitem_Title, (IPTR) _("Close tab"),
+                (IPTR) MUIA_UserData, (IPTR) TABLINE_MENU_CLOSE,
+                TAG_END),
+            (IPTR) MUIA_Family_Child, (IPTR) MUI_NewObject(MUIC_Menuitem,
+                (IPTR) MUIA_Menuitem_Title, (IPTR) _("New tab"),
+                (IPTR) MUIA_UserData, (IPTR) TABLINE_MENU_NEW,
+                TAG_END),
+            (IPTR) MUIA_Family_Child, (IPTR) MUI_NewObject(MUIC_Menuitem,
+                (IPTR) MUIA_Menuitem_Title, (IPTR) _("Open Tab..."),
+                (IPTR) MUIA_UserData, (IPTR) TABLINE_MENU_OPEN,
+                TAG_END),
+            TAG_END),
+        TAG_END);
+
     // Set up the class hierachy
     App = MUI_NewObject(MUIC_Application,
         (IPTR) MUIA_Application_UsedClasses, (IPTR) classes,
@@ -4185,6 +4274,15 @@ int gui_mch_init(void)
                 (IPTR) MUIA_Group_Horiz, (IPTR) FALSE,
                 (IPTR) MUIA_Group_Child, (IPTR) (Tlb =
                     NewObject(VimToolbarClass->mcc_Class, NULL,
+                    TAG_END)),
+                // The tab pages line, only as high as it must be.
+                (IPTR) MUIA_Group_Child, (IPTR) (Tbg =
+                    MUI_NewObject(MUIC_Group,
+                    (IPTR) MUIA_ShowMe, (IPTR) FALSE,
+                    (IPTR) MUIA_VertWeight, (IPTR) 0,
+                    (IPTR) (Tbm ? MUIA_ContextMenu : TAG_IGNORE), (IPTR) Tbm,
+                    (IPTR) MUIA_Group_Child, (IPTR) (Tab.reg =
+                        gui_mui_tabline_reg(NULL, 0, 0)),
                     TAG_END)),
                 (IPTR) MUIA_Group_Child,
                     (IPTR) MUI_NewObject(MUIC_Group,
@@ -4330,6 +4428,14 @@ void gui_mch_exit(int rc UNUSED)
             FreeDiskObject((struct DiskObject *) icon);
         }
     }
+
+    // MUI doesn't dispose context menus, and Registers don't own their titles.
+    if(likely(Tbm))
+    {
+        MUI_DisposeObject(Tbm);
+    }
+
+    gui_mui_tabline_free(Tab.titles);
 
     // Destroy custom classes. Must check for NULL.
     if(likely(VimMenuClass))
@@ -5076,6 +5182,319 @@ void gui_mch_replace_dialog(exarg_T *eap)
     if(gui.in_use)
     {
         gui_mui_findrepl_open(eap->arg, TRUE);
+    }
+}
+
+//------------------------------------------------------------------------------
+// The Register class doesn't tell us how wide its tabs are, assume that a tab
+// is this much wider than its title, and the whole Register that much wider
+// than its tabs.
+//------------------------------------------------------------------------------
+#define MUIVIM_TAB_PAD 24
+
+//------------------------------------------------------------------------------
+// gui_mui_tabline_reg - Create a Register for the tab pages line
+// Input:                titles - NULL terminated titles, NULL for a single
+//                                empty title
+//                       count - Number of titles
+//                       active - Active page
+// Return:               Register, NULL on failure
+//------------------------------------------------------------------------------
+static Object *gui_mui_tabline_reg(char **titles, int count, int active)
+{
+    static char *none[] = {"", NULL};
+
+    if(!titles)
+    {
+        titles = none;
+        count = 1;
+    }
+
+    // The titles, an empty page for each title and then the active page.
+    struct TagItem *tags = ALLOC_MULT(struct TagItem, count + 3);
+
+    if(unlikely(!tags))
+    {
+        return NULL;
+    }
+
+    tags[0].ti_Tag = MUIA_Register_Titles;
+    tags[0].ti_Data = (IPTR) titles;
+
+    for(int i = 0; i < count; i++)
+    {
+        tags[i + 1].ti_Tag = MUIA_Group_Child;
+        tags[i + 1].ti_Data = (IPTR) MUI_NewObject(MUIC_Rectangle, TAG_END);
+    }
+
+    tags[count + 1].ti_Tag = MUIA_Group_ActivePage;
+    tags[count + 1].ti_Data = (IPTR) active;
+    tags[count + 2].ti_Tag = TAG_DONE;
+    tags[count + 2].ti_Data = 0;
+
+    // MUI disposes the pages if this fails, also when a page is NULL.
+    Object *reg = MUI_NewObjectA(MUIC_Register, tags);
+    vim_free(tags);
+    return reg;
+}
+
+//------------------------------------------------------------------------------
+// gui_mui_tabline_free - Free titles of a Register in the tab pages line
+// Input:                 titles - NULL terminated titles, or NULL
+// Return:                -
+//------------------------------------------------------------------------------
+static void gui_mui_tabline_free(char **titles)
+{
+    if(titles)
+    {
+        for(char **t = titles; *t; t++)
+        {
+            vim_free(*t);
+        }
+
+        vim_free(titles);
+    }
+}
+
+//------------------------------------------------------------------------------
+// gui_mui_text_width - Width of text in pixels
+// Input:               rp - RastPort with the font, NULL to use the width of
+//                           Vim's font
+//                      s - Text
+//                      len - Length of the text in bytes
+// Return:              Width in pixels
+//------------------------------------------------------------------------------
+static LONG gui_mui_text_width(struct RastPort *rp, char_u *s, int len)
+{
+    return rp ? (LONG) TextLength(rp, (STRPTR) s, len) :
+        (LONG) len * gui.char_width;
+}
+
+//------------------------------------------------------------------------------
+// gui_mui_tabline_title - Get the label of a tab page that fits in a tab
+// Input:                  tp - Tab page
+//                         rp - RastPort with the font of the tabs, NULL to
+//                              use the width of Vim's font
+//                         width - Width in pixels that the label must fit in
+// Return:                 Allocated label, NULL if out of memory
+//------------------------------------------------------------------------------
+static char *gui_mui_tabline_title(tabpage_T *tp, struct RastPort *rp,
+    LONG width)
+{
+    get_tabline_label(tp, FALSE);
+
+    char_u *s = NameBuff;
+    LONG w = gui_mui_text_width(rp, s, (int) STRLEN(s));
+
+    if(w <= width)
+    {
+        return (char *) vim_strsave(s);
+    }
+
+    // Too wide, keep the end where the file name is, and show where it was
+    // cut with a '<' as Vim does.
+    w += gui_mui_text_width(rp, (char_u *) "<", 1);
+
+    while(*s && w > width)
+    {
+        int len = mb_ptr2len(s);
+        w -= gui_mui_text_width(rp, s, len);
+        s += len;
+    }
+
+    return (char *) concat_str((char_u *) "<", s);
+}
+
+//------------------------------------------------------------------------------
+// gui_mui_tabline_update - Show the labels of the tab pages and the current
+//                          tab page in the tab pages line.  The labels are
+//                          shortened to fit the window, if there are too
+//                          many tab pages for that only the ones around the
+//                          current one are shown.
+// Input:                   -
+// Return:                  -
+//------------------------------------------------------------------------------
+static void gui_mui_tabline_update(void)
+{
+    int count = 0, cur = 0;
+    tabpage_T *tp;
+
+    FOR_ALL_TABPAGES(tp)
+    {
+        if(tp == curtab)
+        {
+            cur = count;
+        }
+
+        count++;
+    }
+
+    // Measure with the font of the tabs when the window is open, everything
+    // in it is set up then, otherwise guess.  It's still open when iconified,
+    // but not set up.
+    IPTR open = FALSE, iconified = FALSE;
+    Object *root = NULL;
+    struct RastPort rp, *rpp = NULL;
+    LONG width = Columns * gui.char_width;
+
+    get(Win, MUIA_Window_Open, &open);
+    get(App, MUIA_Application_Iconified, &iconified);
+    get(Win, MUIA_Window_RootObject, &root);
+
+    if(open && !iconified && root && _font(Tab.reg))
+    {
+        InitRastPort(&rp);
+        SetFont(&rp, _font(Tab.reg));
+        rpp = &rp;
+        width = _mwidth(root);
+    }
+
+    // The Register's own frame, then the narrowest tab worth showing.
+    LONG least = MUIVIM_TAB_PAD + gui_mui_text_width(rpp, (char_u *) "<MMM",
+        4);
+    width -= MUIVIM_TAB_PAD;
+
+    // Too many to show all of them, show the ones around the current one.
+    // Keep showing the same ones if the current one is one of them, and not
+    // at an end with more tab pages beyond it, then it's centered again.
+    int n = count, first = 0;
+
+    if(width < least * count)
+    {
+        n = width / least > 1 ? (int) (width / least) : 1;
+
+        if(n == Tab.count && Tab.first + n <= count &&
+            (cur > Tab.first || (cur == 0 && Tab.first == 0)) &&
+            (cur < Tab.first + n - 1 || (cur == count - 1 &&
+            Tab.first + n == count)))
+        {
+            first = Tab.first;
+        }
+        else
+        {
+            first = cur - (n - 1) / 2;
+            first = first + n > count ? count - n : first;
+            first = first < 0 ? 0 : first;
+        }
+    }
+
+    char **titles = ALLOC_CLEAR_MULT(char *, n + 1);
+
+    if(unlikely(!titles))
+    {
+        return;
+    }
+
+    tp = first_tabpage;
+
+    for(int i = 0; i < first; i++)
+    {
+        tp = tp->tp_next;
+    }
+
+    int same = Tab.titles && n == Tab.count && first == Tab.first;
+
+    for(int i = 0; i < n; i++, tp = tp->tp_next)
+    {
+        titles[i] = gui_mui_tabline_title(tp, rpp, width / n -
+            MUIVIM_TAB_PAD);
+
+        if(unlikely(!titles[i]))
+        {
+            gui_mui_tabline_free(titles);
+            return;
+        }
+
+        same = same && !STRCMP(titles[i], Tab.titles[i]);
+    }
+
+    // The same tabs, only the current one may have changed.
+    if(same)
+    {
+        gui_mui_tabline_free(titles);
+        SetAttrs(Tab.reg, (IPTR) MUIA_NoNotify, (IPTR) TRUE,
+            (IPTR) MUIA_Group_ActivePage, (IPTR) (cur - first), TAG_DONE);
+        return;
+    }
+
+    Object *reg = gui_mui_tabline_reg(titles, n, cur - first);
+
+    if(unlikely(!reg))
+    {
+        gui_mui_tabline_free(titles);
+        return;
+    }
+
+    // Let us know when a tab is clicked.
+    DoMethod(reg, MUIM_Notify, (IPTR) MUIA_Group_ActivePage,
+        (IPTR) MUIV_EveryTime, (IPTR) Con, (IPTR) 1,
+        (IPTR) M_ID(VimCon, TabSel));
+
+    // Replace the Register, the window is laid out again.
+    DoMethod(Tbg, MUIM_Group_InitChange);
+    DoMethod(Tbg, OM_REMMEMBER, (IPTR) Tab.reg);
+    DoMethod(Tbg, OM_ADDMEMBER, (IPTR) reg);
+    DoMethod(Tbg, MUIM_Group_ExitChange);
+
+    MUI_DisposeObject(Tab.reg);
+    gui_mui_tabline_free(Tab.titles);
+    Tab.reg = reg;
+    Tab.titles = titles;
+    Tab.first = first;
+    Tab.count = n;
+}
+
+//------------------------------------------------------------------------------
+// gui_mch_show_tabline - Show or hide the tab pages line
+//------------------------------------------------------------------------------
+void gui_mch_show_tabline(int showit)
+{
+    // Get the labels first, Vim makes room for the tab pages line when it's
+    // shown, the window must have its final height by then.
+    if(showit)
+    {
+        gui_mui_tabline_update();
+    }
+
+    set(Tbg, MUIA_ShowMe, showit);
+}
+
+//------------------------------------------------------------------------------
+// gui_mch_showing_tabline - Is the tab pages line shown?
+//------------------------------------------------------------------------------
+int gui_mch_showing_tabline(void)
+{
+    IPTR shown = FALSE;
+
+    if(likely(Tbg))
+    {
+        get(Tbg, MUIA_ShowMe, &shown);
+    }
+
+    return (int) shown;
+}
+
+//------------------------------------------------------------------------------
+// gui_mch_update_tabline - Show new labels in the tab pages line
+//------------------------------------------------------------------------------
+void gui_mch_update_tabline(void)
+{
+    gui_mui_tabline_update();
+}
+
+//------------------------------------------------------------------------------
+// gui_mch_set_curtab - Show tab page "nr" (1 for the first one) as the current
+//                      one.  If it's not in the tab pages line, the next
+//                      gui_mch_update_tabline() puts it there.
+//------------------------------------------------------------------------------
+void gui_mch_set_curtab(int nr)
+{
+    int page = nr - 1 - Tab.first;
+
+    if(Tab.titles && page >= 0 && page < Tab.count)
+    {
+        SetAttrs(Tab.reg, (IPTR) MUIA_NoNotify, (IPTR) TRUE,
+            (IPTR) MUIA_Group_ActivePage, (IPTR) page, TAG_DONE);
     }
 }
 
