@@ -51,6 +51,25 @@ Hollywood syntax highlighting.
 @TOC "Main"
 @{B}__NOW__@{UB}
 - Update to VIM __VER__
+- GUI: Scrollbars on AROS
+- GUI: Popup menu ('mousemodel' popup)
+- GUI: Native tab pages line
+- GUI: Dialogs for :confirm, confirm() and inputdialog()
+- GUI: Find and replace dialogs (:promptfind, :promptrepl)
+- GUI: :browse uses all requester arguments, drawer requester added
+- GUI: Double-click, modifiers and middle mouse button
+- GUI: Focus reporting and :winpos
+- GUI: Window opens at and follows 'columns' x 'lines'
+- GUI: Key timeouts and CursorHold fixed
+- GUI: System beep, visual bell flashes the window
+- GUI: Cursor colour and shape fixed
+- GUI: A break signal (Ctrl-C in the Shell) interrupts long jobs
+- GUI: Delete key, scroll wheel and dropped drawers fixed
+- GUI: Toolbar buttons matched by icon, ToolBar.BuiltIn<n> works
+- GUI: Text colours and styles after iconify fixed (AROS)
+- GUI: Iconify from Vim (Ctrl-Z, :suspend) on AmigaOS4
+- CLI: Keys and window size reports fixed in GUI builds started in a Shell
+- Installer: InstallerLG on all platforms
 
 @{B}2026-12-01@{UB}
 - Update to VIM 9.2.1388
