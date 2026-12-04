@@ -341,6 +341,34 @@ mark_imports_for_reload(int sid)
     }
 }
 
+#ifdef AMIGA
+/*
+ * Amiga has no "." and "..", a leading "/" means the parent directory.
+ * Change the leading "./" and "../" of the relative import name "name", in
+ * place.
+ */
+    static void
+amiga_import_name(char_u *name)
+{
+    char_u	*s = name;
+    char_u	*d = name;
+
+    for (;;)
+    {
+	if (s[0] == '.' && s[1] == '/')
+	    s += 2;
+	else if (s[0] == '.' && s[1] == '.' && s[2] == '/')
+	{
+	    *d++ = '/';
+	    s += 3;
+	}
+	else
+	    break;
+    }
+    STRMOVE(d, s);
+}
+#endif
+
 /*
  * Part of "import" that handles a relative or absolute file name/
  * Returns OK or FAIL.
@@ -455,11 +483,39 @@ handle_import(
 		goto erret;
 	    vim_strncpy(from_name, si->sn_name, tail - si->sn_name);
 	    add_pathsep(from_name);
+#ifdef AMIGA
+	    {
+		char_u	*rel = from_name + STRLEN(from_name);
+
+		STRCAT(from_name, tv.vval.v_string);
+		amiga_import_name(rel);
+	    }
+#else
 	    STRCAT(from_name, tv.vval.v_string);
+#endif
 	}
 	else
+	{
 	    from_name = vim_strsave(tv.vval.v_string);
+#ifdef AMIGA
+	    if (from_name != NULL)
+		amiga_import_name(from_name);
+#endif
+	}
 	simplify_filename(from_name);
+#ifdef AMIGA
+	// The name the script gets when it is sourced, without "dir//".
+	if (from_name != NULL)
+	{
+	    char_u	*full = fix_fname(from_name);
+
+	    if (full != NULL)
+	    {
+		vim_free(from_name);
+		from_name = full;
+	    }
+	}
+#endif
 
 	res = handle_import_fname(from_name, is_autoload, &sid);
 	vim_free(from_name);
