@@ -590,17 +590,30 @@ METHOD(VimCon, SetBlinking, Wait, On, Off)
 //------------------------------------------------------------------------------
 // VimConBrowse - Open file requester
 // Input:         Title - Title of the file requester to be created
-//                Drawer - FIXME
-// Return:        Absolute path of selected file / NULL if cancelled
+//                Drawer - Initial drawer, NULL for the current one
+//                File - Initial file name, NULL for none
+//                Pattern - AmigaDOS pattern of the files to show, NULL to
+//                          show all files and no pattern gadget
+//                Save - TRUE to select a file to write to
+//                Dirs - TRUE to select a drawer instead of a file
+// Return:        Path of the selected file, or absolute path of the selected
+//                drawer / NULL if cancelled
 //------------------------------------------------------------------------------
-METHOD(VimCon, Browse, Title, Drawer)
+METHOD(VimCon, Browse, Title, Drawer, File, Pattern, Save, Dirs)
 {
     STRPTR res = NULL;
     struct FileRequester *req;
 
     // Create file requester.
-    req = MUI_AllocAslRequestTags(ASL_FileRequest, ASLFR_TitleText, msg->Title,
-        ASLFR_InitialDrawer, msg->Drawer, TAG_DONE);
+    req = MUI_AllocAslRequestTags(ASL_FileRequest,
+        (IPTR) ASLFR_TitleText, msg->Title,
+        (IPTR) ASLFR_InitialDrawer, msg->Drawer ? msg->Drawer : (IPTR) "",
+        (IPTR) ASLFR_InitialFile, msg->File ? msg->File : (IPTR) "",
+        (IPTR) (msg->Pattern ? ASLFR_InitialPattern : TAG_IGNORE), msg->Pattern,
+        (IPTR) ASLFR_DoPatterns, (IPTR) (msg->Pattern ? TRUE : FALSE),
+        (IPTR) ASLFR_DoSaveMode, msg->Save,
+        (IPTR) ASLFR_DrawersOnly, msg->Dirs,
+        TAG_DONE);
 
     if(unlikely(!req))
     {
@@ -611,7 +624,14 @@ METHOD(VimCon, Browse, Title, Drawer)
     // Go to sleep and show requester.
     set(App, MUIA_Application_Sleep, TRUE);
 
-    if(likely(MUI_AslRequestTags(req,TAG_DONE) && req->fr_File))
+    BOOL ok = MUI_AslRequestTags(req, TAG_DONE);
+
+    if(ok && msg->Dirs)
+    {
+        // An empty drawer is the current one, give Vim the full path.
+        res = (STRPTR) FullName_save((char_u *) req->fr_Drawer, FALSE);
+    }
+    else if(likely(ok && *req->fr_File))
     {
         // 2 extra bytes for term 0 + AddPart() separator
         size_t s = STRLEN(req->fr_Drawer) + STRLEN(req->fr_File) + 2;
@@ -4613,6 +4633,72 @@ void gui_mch_destroy_scrollbar(scrollbar_T *sb UNUSED)
 #endif
 
 //------------------------------------------------------------------------------
+// gui_mui_browse_pattern - Make an AmigaDOS pattern of the first filter in a
+//                          Vim browse filter, "*.c;*.h" becomes
+//                          "(#?.c|#?.h)".
+// Input:                   filter - "Name\tpattern;pattern\n" lines, or NULL
+// Return:                  Pattern in allocated memory, NULL if there is none
+//------------------------------------------------------------------------------
+static char_u *gui_mui_browse_pattern(char_u *filter)
+{
+    char_u *p = filter ? vim_strchr(filter, '\t') : NULL;
+
+    if(!p || *++p == NUL || *p == '\n')
+    {
+        return NULL;
+    }
+
+    // A character becomes at most two, plus "()" and the NUL.
+    char_u *pat = alloc(STRLEN(p) * 2 + 3);
+
+    if(unlikely(!pat))
+    {
+        return NULL;
+    }
+
+    // More than one pattern on the line become alternatives.
+    char_u *end = vim_strchr(p, '\n'), *sep = vim_strchr(p, ';'), *d = pat;
+    BOOL alt = sep && (!end || sep < end);
+
+    if(alt)
+    {
+        *d++ = '(';
+    }
+
+    for(; *p != NUL && *p != '\n'; p++)
+    {
+        if(*p == '*')
+        {
+            *d++ = '#';
+            *d++ = '?';
+        }
+        else if(*p == ';')
+        {
+            *d++ = '|';
+        }
+        else
+        {
+            // Quote what has a meaning in an AmigaDOS pattern and not in a
+            // Vim one.
+            if(vim_strchr((char_u *) "#()|~%'", *p))
+            {
+                *d++ = '\'';
+            }
+
+            *d++ = *p;
+        }
+    }
+
+    if(alt)
+    {
+        *d++ = ')';
+    }
+
+    *d = NUL;
+    return pat;
+}
+
+//------------------------------------------------------------------------------
 // gui_mch_browse - Put up a file requester.
 // Returns the selected name in allocated memory, or NULL for Cancel.
 // saving           select file to write
@@ -4620,13 +4706,30 @@ void gui_mch_destroy_scrollbar(scrollbar_T *sb UNUSED)
 // dflt             default name
 // ext              not used (extension added)
 // initdir          initial directory, NULL for current dir
-// filter           not used (file name filter)
+// filter           file name filter, only the first pattern is used
 //------------------------------------------------------------------------------
-char_u *gui_mch_browse(int saving UNUSED, char_u *title, char_u *dflt UNUSED,
-    char_u *ext UNUSED, char_u *initdir, char_u *filter UNUSED)
+char_u *gui_mch_browse(int saving, char_u *title, char_u *dflt,
+    char_u *ext UNUSED, char_u *initdir, char_u *filter)
+{
+    char_u *pat = gui_mui_browse_pattern(filter);
+    char_u *res = (char_u *) DoMethod(Con, M_ID(VimCon, Browse), (IPTR) title,
+        (IPTR) initdir, (IPTR) dflt, (IPTR) pat, (IPTR) saving, (IPTR) FALSE);
+
+    vim_free(pat);
+    return res;
+}
+
+//------------------------------------------------------------------------------
+// gui_mch_browsedir - Put up a drawer requester.
+// Returns the absolute path of the selected drawer in allocated memory, or
+// NULL for Cancel.
+// title            title for the window
+// initdir          initial directory, NULL for current dir
+//------------------------------------------------------------------------------
+char_u *gui_mch_browsedir(char_u *title, char_u *initdir)
 {
     return (char_u *) DoMethod(Con, M_ID(VimCon, Browse), (IPTR) title,
-        (IPTR) initdir);
+        (IPTR) initdir, (IPTR) NULL, (IPTR) NULL, (IPTR) FALSE, (IPTR) TRUE);
 }
 
 //------------------------------------------------------------------------------
