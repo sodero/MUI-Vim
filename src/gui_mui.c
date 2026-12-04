@@ -3355,7 +3355,6 @@ DISPATCH(VimTabline)
 }
 DISPATCH_END
 
-#ifndef __AROS__
 //------------------------------------------------------------------------------
 // VimScrollbar - MUI custom class handling Vim scrollbars.
 //------------------------------------------------------------------------------
@@ -3512,22 +3511,37 @@ MUIDSP size_t VimScrollbarCount(Object *grp)
 }
 
 //------------------------------------------------------------------------------
-// VimScrollbarOrderAll - Add objects to group in order and remove duplicates
-// Input:                 Object **obj - Array of ordered objects
+// VimScrollbarOrderAll - Put the objects of a group in the order of an array
+// Input:                 Object **obj - All objects of the group, ordered
 //                        Object *grp - Group of objects
+//                        size_t cnt - Number of objects
 // Return:                -
 //------------------------------------------------------------------------------
-MUIDSP void VimScrollbarOrderAll(Object **obj, Object *grp)
+MUIDSP void VimScrollbarOrderAll(Object **obj, Object *grp, size_t cnt)
 {
-    // Make sure that array and group order are the same.
-    size_t cur;
+    // MUIM_Group_Sort takes the objects in the message.  Unlike removing and
+    // adding them, it doesn't clean them up and set them up again, which on
+    // Zune frees and allocates their gadget IDs, see VimScrollbarRenumber.
+    IPTR *msg = ALLOC_MULT(IPTR, cnt + 2);
+
+    if(unlikely(!msg))
+    {
+        emsg(_(e_out_of_memory));
+        return;
+    }
+
+    msg[0] = MUIM_Group_Sort;
+
+    for(size_t cur = 0; cur < cnt; cur++)
+    {
+        msg[cur + 1] = (IPTR) obj[cur];
+    }
+
+    msg[cnt + 1] = (IPTR) NULL;
 
     // Note that MUIM_Group_InitChange is already called.
-    for(cur = 0; obj[cur]; cur++)
-    {
-        DoMethod(grp, OM_REMMEMBER, obj[cur]);
-        DoMethod(grp, OM_ADDMEMBER, obj[cur]);
-    }
+    (void) DoMethodA(grp, (Msg) msg);
+    vim_free(msg);
 }
 
 //------------------------------------------------------------------------------
@@ -3617,7 +3631,7 @@ MUIDSP void VimScrollbarSort(Object *grp)
     }
 
     // Descending to ascending order.
-    VimScrollbarOrderAll(scs, grp);
+    VimScrollbarOrderAll(scs, grp, cnt);
 
     // Free temporary array of object pointers.
     free(scs);
@@ -3663,6 +3677,66 @@ METHOD(VimScrollbar, Pos, Top, Height)
     return TRUE;
 }
 
+#ifdef __AROS__
+//------------------------------------------------------------------------------
+// Zune gives out gadget IDs that are in use once one in the middle has been
+// freed: MUIM_Window_AllocGadgetID inserts a new ID after the first one above
+// it instead of before it, so the next one finds the same gap.  Props with the
+// same ID all follow a drag of any of them, so dragging the scrollbar of one
+// Vim window scrolls others too.  Props free their ID in MUIM_Cleanup and
+// allocate one in MUIM_Setup, which removing and adding objects calls.  Once
+// a scrollbar has been removed, remove all of them and add them again before
+// a new one is added, then Zune numbers them from 1 again.  This works while
+// they are the only objects in the window with gadget IDs.
+//------------------------------------------------------------------------------
+static int VimScrollbarRemoved;
+
+//------------------------------------------------------------------------------
+// VimScrollbarRenumber - Remove all scrollbars and add them again, in the same
+//                        order, to give them new gadget IDs
+// Input:                 -
+// Return:                -
+//------------------------------------------------------------------------------
+static void VimScrollbarRenumber(void)
+{
+    Object *grp[] = {Lsg, Rsg, Bsg}, **scs[3] = {NULL, NULL, NULL};
+    int n = (int) ARRAY_LENGTH(grp);
+
+    for(int i = 0; i < n; i++)
+    {
+        size_t cnt = VimScrollbarCount(grp[i]);
+        DoMethod(grp[i], MUIM_Group_InitChange);
+        scs[i] = cnt ? VimScrollbarGroupCopy(grp[i], cnt) : NULL;
+    }
+
+    // All of them first, so that Zune has no IDs left.  Con is in Bsg too.
+    for(int i = 0; i < n; i++)
+    {
+        for(Object **o = scs[i]; o && *o; o++)
+        {
+            if(*o != Con)
+            {
+                DoMethod(grp[i], OM_REMMEMBER, *o);
+            }
+        }
+    }
+
+    for(int i = 0; i < n; i++)
+    {
+        for(Object **o = scs[i]; o && *o; o++)
+        {
+            if(*o != Con)
+            {
+                DoMethod(grp[i], OM_ADDMEMBER, *o);
+            }
+        }
+
+        free(scs[i]);
+        DoMethod(grp[i], MUIM_Group_ExitChange);
+    }
+}
+#endif
+
 //------------------------------------------------------------------------------
 // VimScrollbarInstall - Insert scrollbar in the appropriate group depending
 //                       on type
@@ -3675,6 +3749,15 @@ METHOD0(VimScrollbar, Install)
     {
         return FALSE;
     }
+
+#ifdef __AROS__
+    // Don't let Zune give it a gadget ID that's in use.
+    if(VimScrollbarRemoved)
+    {
+        VimScrollbarRenumber();
+        VimScrollbarRemoved = FALSE;
+    }
+#endif
 
     // Determine where to put the scrollbar.
     my->grp = my->sb->type == SBAR_LEFT ? Lsg :
@@ -3704,6 +3787,9 @@ METHOD0(VimScrollbar, Uninstall)
     DoMethod(my->grp, OM_REMMEMBER, me);
     DoMethod(my->grp, MUIM_Group_ExitChange);
     my->grp  = NULL;
+#ifdef __AROS__
+    VimScrollbarRemoved = TRUE;
+#endif
     return TRUE;
 }
 
@@ -3720,7 +3806,6 @@ MUIDSP IPTR VimScrollbarNew(Class *cls, Object *obj, struct opSet *msg)
 
     struct TagItem tags[] =
     {
-        { .ti_Tag = MUIA_ShowMe, .ti_Data = FALSE },
         { .ti_Tag = MUIA_Group_Horiz,
           .ti_Data = sb->type == SBAR_BOTTOM ? TRUE : FALSE },
         { .ti_Tag = TAG_MORE, .ti_Data = (IPTR) msg->ops_AttrList }
@@ -3735,6 +3820,11 @@ MUIDSP IPTR VimScrollbarNew(Class *cls, Object *obj, struct opSet *msg)
     }
 
     struct VimScrollbarData *my = INST_DATA(cls,obj);
+
+    // Hidden until Vim shows it.  Not with the tags above: Zune gives them to
+    // the Prop inside too, and a Group doesn't forward MUIA_ShowMe, so the
+    // Prop would never be shown.
+    set(obj, MUIA_ShowMe, FALSE);
 
     my->sb = sb;
     sb->id = obj;
@@ -3781,7 +3871,6 @@ DISPATCH(VimScrollbar)
     }
 }
 DISPATCH_END
-#endif // MUIVIM_FEAT_SCROLLBAR
 
 //------------------------------------------------------------------------------
 // Vim interface - The functions below, all prefixed with (gui|clip)_mch, are
@@ -3858,7 +3947,6 @@ void gui_mch_set_winpos(int x, int y)
 //------------------------------------------------------------------------------
 // gui_mch_enable_scrollbar
 //------------------------------------------------------------------------------
-#ifndef __AROS__
 void gui_mch_enable_scrollbar(scrollbar_T *sb, int flag)
 {
     if(unlikely(!sb || !sb->id))
@@ -3869,16 +3957,10 @@ void gui_mch_enable_scrollbar(scrollbar_T *sb, int flag)
     (void) DoMethod(sb->id, M_ID(VimScrollbar, Show),
         (IPTR) (flag ? TRUE : FALSE));
 }
-#else
-void gui_mch_enable_scrollbar(scrollbar_T *sb UNUSED, int flag UNUSED)
-{
-}
-#endif
 
 //------------------------------------------------------------------------------
 // gui_mch_create_scrollbar
 //------------------------------------------------------------------------------
-#ifndef __AROS__
 void gui_mch_create_scrollbar(scrollbar_T *sb, int orient UNUSED)
 {
     Object *obj = NewObject(VimScrollbarClass->mcc_Class, NULL,
@@ -3892,16 +3974,10 @@ void gui_mch_create_scrollbar(scrollbar_T *sb, int orient UNUSED)
 
     (void) DoMethod(obj, M_ID(VimScrollbar, Install));
 }
-#else
-void gui_mch_create_scrollbar(scrollbar_T *sb UNUSED, int orient UNUSED)
-{
-}
-#endif
 
 //------------------------------------------------------------------------------
 // gui_mch_set_scrollbar_thumb
 //------------------------------------------------------------------------------
-#ifndef __AROS__
 void gui_mch_set_scrollbar_thumb(scrollbar_T *sb, int val, int size, int max)
 {
     if(unlikely(!sb->id))
@@ -3913,17 +3989,10 @@ void gui_mch_set_scrollbar_thumb(scrollbar_T *sb, int val, int size, int max)
         (IPTR) MUIA_Prop_Visible, (IPTR) size,
         (IPTR) MUIA_Prop_First, (IPTR) val, TAG_DONE);
 }
-#else
-void gui_mch_set_scrollbar_thumb(scrollbar_T *sb UNUSED, int val UNUSED,
-    int size UNUSED, int max UNUSED)
-{
-}
-#endif
 
 //------------------------------------------------------------------------------
 // gui_mch_set_scrollbar_pos
 //------------------------------------------------------------------------------
-#ifndef __AROS__
 void gui_mch_set_scrollbar_pos(scrollbar_T *sb, int x UNUSED, int y,
     int w UNUSED, int h)
 {
@@ -3934,12 +4003,6 @@ void gui_mch_set_scrollbar_pos(scrollbar_T *sb, int x UNUSED, int y,
 
     (void) DoMethod(sb->id, M_ID(VimScrollbar, Pos), (IPTR) y, (IPTR) h);
 }
-#else
-void gui_mch_set_scrollbar_pos(scrollbar_T *sb UNUSED, int x UNUSED,
-    int y UNUSED, int w UNUSED, int h UNUSED)
-{
-}
-#endif
 
 //------------------------------------------------------------------------------
 // gui_mch_get_scrollbar_xpadding
@@ -4312,16 +4375,12 @@ int gui_mch_init(void)
     VimTablineClass = MUI_CreateCustomClass(NULL, (ClassID) MUIC_Group, NULL,
         sizeof(struct VimTablineData), (APTR) DISPATCH_GATE(VimTabline));
 
-#ifndef __AROS__
     VimScrollbarClass = MUI_CreateCustomClass(NULL, (ClassID) MUIC_Scrollbar,
         NULL, sizeof(struct VimScrollbarData), (APTR)
         DISPATCH_GATE(VimScrollbar));
 
     if(unlikely(!VimConClass || !VimMenuClass || !VimTablineClass ||
         !VimScrollbarClass))
-#else
-    if(unlikely(!VimConClass || !VimMenuClass || !VimTablineClass))
-#endif
     {
         VimMessage("Error", _(e_cannot_start_the_GUI), "OK");
         getout(1);
@@ -4621,12 +4680,10 @@ void gui_mch_exit(int rc UNUSED)
         MUI_DeleteCustomClass(VimToolbarClass);
     }
 
-#ifndef __AROS__
     if(likely(VimScrollbarClass))
     {
         MUI_DeleteCustomClass(VimScrollbarClass);
     }
-#endif
 
 #ifdef __amigaos4__
     if(likely(IMUIMaster))
@@ -5008,9 +5065,8 @@ void clip_mch_set_selection(Clipboard_T *cbd UNUSED)
 }
 
 //------------------------------------------------------------------------------
-// gui_mch_destroy_scrollbar - Not supported
+// gui_mch_destroy_scrollbar
 //------------------------------------------------------------------------------
-#ifndef __AROS__
 void gui_mch_destroy_scrollbar(scrollbar_T *sb)
 {
     if(unlikely(!sb || !sb->id || !DoMethod(sb->id, M_ID(VimScrollbar,
@@ -5025,11 +5081,6 @@ void gui_mch_destroy_scrollbar(scrollbar_T *sb)
     // Safety measure.
     sb->id = NULL;
 }
-#else
-void gui_mch_destroy_scrollbar(scrollbar_T *sb UNUSED)
-{
-}
-#endif
 
 //------------------------------------------------------------------------------
 // gui_mui_browse_pattern - Make an AmigaDOS pattern of the first filter in a
