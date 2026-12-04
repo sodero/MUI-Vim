@@ -641,12 +641,15 @@ METHOD(VimCon, Browse, Title, Drawer)
 //                          character after DLG_HOTKEY_CHAR is the hotkey
 //                Default - Number (from 1) of the button that <CR> presses,
 //                          0 for none
+//                Text - Buffer of IOSIZE bytes with the initial contents of
+//                       a text field, which is updated with the edited text,
+//                       NULL for no text field
 // Return:        Number (from 1) of the button pressed, 0 if the dialog was
 //                cancelled, -1 on failure
 //------------------------------------------------------------------------------
 // Return ID of the close request, button n returns this + n.
 #define MUIV_VimCon_Dialog_ID MAKE_ID('V','D','L','G')
-METHOD(VimCon, Dialog, Title, Message, Buttons, Default)
+METHOD(VimCon, Dialog, Title, Message, Buttons, Default, Text)
 {
     // The labels are made in place, they are never longer than the input.
     char_u *buf = vim_strsave((char_u *) msg->Buttons);
@@ -736,7 +739,38 @@ METHOD(VimCon, Dialog, Title, Message, Buttons, Default)
     // The text objects have their own copies of the labels.
     vim_free(buf);
 
-    // If this fails, MUI disposes of the objects created so far, grp too.
+    Object *str = NULL;
+
+    if(msg->Text)
+    {
+        str = MUI_NewObject(MUIC_String,
+            (IPTR) MUIA_Frame, (IPTR) MUIV_Frame_String,
+            (IPTR) MUIA_CycleChain, (IPTR) TRUE,
+            (IPTR) MUIA_String_MaxLen, (IPTR) IOSIZE,
+            (IPTR) MUIA_String_Contents, (IPTR) msg->Text,
+            TAG_END);
+
+        if(unlikely(!str))
+        {
+            MUI_DisposeObject(grp);
+            return (IPTR) -1;
+        }
+
+        // <CR> in the text field presses the default button.
+        if(act)
+        {
+            DoMethod(str, MUIM_Notify, (IPTR) MUIA_String_Acknowledge,
+                (IPTR) MUIV_EveryTime, (IPTR) App, (IPTR) 2,
+                (IPTR) MUIM_Application_ReturnID,
+                (IPTR) (MUIV_VimCon_Dialog_ID + msg->Default));
+        }
+
+        // Type into the text field right away.
+        act = str;
+    }
+
+    // If this fails, MUI disposes of the objects created so far, grp and str
+    // too.
     Object *dlg = MUI_NewObject(MUIC_Window,
         (IPTR) MUIA_Window_Title,
             (IPTR) (msg->Title ? msg->Title : (IPTR) _("Vim dialog")),
@@ -749,6 +783,7 @@ METHOD(VimCon, Dialog, Title, Message, Buttons, Default)
                 (IPTR) MUIA_Background, (IPTR) MUII_TextBack,
                 (IPTR) MUIA_Text_Contents, (IPTR) msg->Message,
                 TAG_END),
+            (IPTR) (str ? MUIA_Group_Child : TAG_IGNORE), (IPTR) str,
             (IPTR) MUIA_Group_Child, (IPTR) grp,
             TAG_END),
         TAG_END);
@@ -809,6 +844,18 @@ METHOD(VimCon, Dialog, Title, Message, Buttons, Default)
                     brk = TRUE;
                     res = 0;
                 }
+            }
+        }
+
+        // Return the text even if the dialog was cancelled, as GTK does.
+        if(str)
+        {
+            STRPTR txt = NULL;
+            get(str, MUIA_String_Contents, &txt);
+
+            if(likely(txt))
+            {
+                vim_strncpy((char_u *) msg->Text, (char_u *) txt, IOSIZE - 1);
             }
         }
 
@@ -4591,14 +4638,15 @@ char_u *gui_mch_browse(int saving UNUSED, char_u *title, char_u *dflt UNUSED,
 // message          text to show
 // buttons          button labels separated by DLG_BUTTON_SEP
 // def_but          number of the button that <CR> presses, 0 for none
-// textfield        not used (text for a text field)
+// textfield        text for a text field (IOSIZE bytes), updated with the
+//                  edited text, NULL for no text field
 // ex_cmd           not used
 //------------------------------------------------------------------------------
 int gui_mch_dialog(int type UNUSED, char_u *title, char_u *message,
-    char_u *buttons, int def_but, char_u *textfield UNUSED, int ex_cmd UNUSED)
+    char_u *buttons, int def_but, char_u *textfield, int ex_cmd UNUSED)
 {
     return (int) DoMethod(Con, M_ID(VimCon, Dialog), (IPTR) title,
-        (IPTR) message, (IPTR) buttons, (IPTR) def_but);
+        (IPTR) message, (IPTR) buttons, (IPTR) def_but, (IPTR) textfield);
 }
 
 //------------------------------------------------------------------------------
