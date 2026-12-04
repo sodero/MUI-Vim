@@ -207,6 +207,35 @@ static Object *gui_mui_tabline_reg(char **titles, int count, int active);
 static void gui_mui_tabline_free(char **titles);
 
 //------------------------------------------------------------------------------
+// The popup menus.  Vim has one for each mode, "PopUpn" for Normal mode,
+// "PopUpi" for Insert mode and so on.  Each gets a Menustrip of its own, which
+// VimConContextMenuBuild gives MUI when the right mouse button is pressed over
+// the text area.  Pop is the text area's MUIA_ContextMenu while 'mousemodel'
+// is "popup" or "popup_setpos", only to tell MUI to ask for one.
+//------------------------------------------------------------------------------
+static struct
+{
+    vimmenu_T *menu;    // A "PopUp" root menu, NULL if the slot is free
+    Object *strip;      // Menustrip with the Menu of menu
+} Popups[MENU_MODES];
+static Object *Pop;
+static Object *gui_mui_popup_strip(void);
+static void gui_mui_popup_enable(void);
+
+//------------------------------------------------------------------------------
+// gui_mui_in_popup - TRUE if menu is a popup menu or in one
+//------------------------------------------------------------------------------
+static int gui_mui_in_popup(vimmenu_T *menu)
+{
+    while(menu->parent)
+    {
+        menu = menu->parent;
+    }
+
+    return menu_is_popup(menu->name);
+}
+
+//------------------------------------------------------------------------------
 // AmigaOS 3 has no RGB rastport pens and cannot rely on cybergraphics.library
 // (native AGA), so render using pens obtained from the screen colormap.
 //------------------------------------------------------------------------------
@@ -1910,7 +1939,8 @@ MUIDSP int VimConMouseHandleButton(Class *cls, Object *obj,
     struct IntuiMessage *im = msg->imsg;
     int button;
 
-    // The right button is for the menus.
+    // The right button is for the window's menus or the popup menu, see
+    // VimConContextMenuBuild.
     switch(im->Code)
     {
         case SELECTDOWN: case SELECTUP: button = MOUSE_LEFT; break;
@@ -2085,30 +2115,22 @@ MUIDSP IPTR VimConHandleEvent(Class *cls, Object *obj,
     struct MUIP_HandleEvent *msg)
 {
     struct VimConData *my = INST_DATA(cls,obj);
+    int handled = FALSE;
 
     if(likely(msg->imsg->Class == IDCMP_RAWKEY))
     {
-        if(VimConHandleRaw(my, msg))
-        {
-            my->state |= MUIV_VimCon_State_Yield;
-        }
+        handled = VimConHandleRaw(my, msg);
     }
     else
     if(msg->imsg->Class == IDCMP_MOUSEBUTTONS)
     {
-        if(VimConMouseHandleButton(cls, obj, msg))
-        {
-            my->state |= MUIV_VimCon_State_Yield;
-        }
+        handled = VimConMouseHandleButton(cls, obj, msg);
     }
     else
     if(msg->imsg->Class == IDCMP_MOUSEMOVE ||
        msg->imsg->Class == IDCMP_INTUITICKS)
     {
-        if(VimConMouseMove(cls, obj, msg))
-        {
-            my->state |= MUIV_VimCon_State_Yield;
-        }
+        handled = VimConMouseMove(cls, obj, msg);
     }
 #ifdef __amigaos4__
     else
@@ -2123,16 +2145,19 @@ MUIDSP IPTR VimConHandleEvent(Class *cls, Object *obj,
             iwd->WheelX < 0 ? RAWKEY_NM_WHEEL_LEFT :
             iwd->WheelX > 0 ? RAWKEY_NM_WHEEL_RIGHT : 0;
 
-        if(VimConHandleRaw(my, msg))
-        {
-            my->state |= MUIV_VimCon_State_Yield;
-        }
+        handled = VimConHandleRaw(my, msg);
     }
 #endif
 
-    // Leave unhandeled events to our parent class
-    return (my->state & MUIV_VimCon_State_Yield) ? MUI_EventHandlerRC_Eat :
-        DoSuperMethodA(cls, obj, (Msg) msg);
+    if(handled)
+    {
+        my->state |= MUIV_VimCon_State_Yield;
+        return MUI_EventHandlerRC_Eat;
+    }
+
+    // Leave unhandled events to our parent class, also when an earlier event
+    // gave Vim something to do: the right mouse button shows the popup menu.
+    return DoSuperMethodA(cls, obj, (Msg) msg);
 }
 
 //------------------------------------------------------------------------------
@@ -2321,6 +2346,33 @@ METHOD(VimCon, TabMenu, Item)
     get((Object *) msg->Item, MUIA_UserData, &event);
     my->tabmenu = (int) event;
     return TRUE;
+}
+
+//------------------------------------------------------------------------------
+// VimConContextMenuBuild - Overloading MUIM_ContextMenuBuild, the right mouse
+//                          button was pressed over the text area
+// Input:                   See MUI docs
+// Return:                  The popup menu of the current mode, NULL for none
+//------------------------------------------------------------------------------
+MUIDSP IPTR VimConContextMenuBuild(Class *cls UNUSED, Object *obj UNUSED,
+    struct MUIP_ContextMenuBuild *msg UNUSED)
+{
+    return (IPTR) gui_mui_popup_strip();
+}
+
+//------------------------------------------------------------------------------
+// VimConContextMenuChoice - Overloading MUIM_ContextMenuChoice, an item in a
+//                           popup menu was chosen
+// Input:                    See MUI docs
+// Return:                   TRUE if Vim got the menu, FALSE otherwise
+//------------------------------------------------------------------------------
+MUIDSP IPTR VimConContextMenuChoice(Class *cls UNUSED, Object *obj,
+    struct MUIP_ContextMenuChoice *msg)
+{
+    // The items have their Vim menu as user data, as in the window's menus.
+    IPTR menu = 0;
+    get(msg->item, MUIA_UserData, &menu);
+    return DoMethod(obj, M_ID(VimCon, Callback), menu);
 }
 
 //------------------------------------------------------------------------------
@@ -2673,6 +2725,10 @@ DISPATCH(VimCon)
         case MUIM_AskMinMax:
             return VimConMinMax(cls, obj, (struct MUIP_AskMinMax *) msg);
         case MUIM_Cleanup: return VimConCleanup(cls, obj, msg);
+        case MUIM_ContextMenuBuild: return VimConContextMenuBuild(cls, obj,
+            (struct MUIP_ContextMenuBuild *) msg);
+        case MUIM_ContextMenuChoice: return VimConContextMenuChoice(cls, obj,
+            (struct MUIP_ContextMenuChoice *) msg);
         case MUIM_Draw: return VimConDraw(cls, obj, (struct MUIP_Draw *) msg);
         case MUIM_HandleEvent:
             return VimConHandleEvent(cls, obj, (struct MUIP_HandleEvent *) msg);
@@ -2977,9 +3033,9 @@ METHOD(VimMenu, Grey, ID, Grey)
 
     vimmenu_T *menu = (vimmenu_T *) msg->ID;
 
-    // Ignore popup menus and separators
-    if(unlikely(menu_is_popup(menu->name) || menu_is_separator(menu->name) ||
-        (menu->parent && menu_is_popup(menu->parent->name))))
+    // Ignore separators and popup menus: only the popup menu of the current
+    // mode is shown, so its items don't need greying for other modes.
+    if(unlikely(menu_is_separator(menu->name) || gui_mui_in_popup(menu)))
     {
         return FALSE;
     }
@@ -3036,9 +3092,28 @@ METHOD(VimMenu, RemoveMenu, ID)
         return FALSE;
     }
 
-    // Free menu item.  Vim removes the children of a menu before the menu.
-    Object *p = NULL;
-    GetAttr(MUIA_Parent, m, (IPTR *) &p);
+    // A popup menu goes with its Menustrip.
+    for(int i = 0; i < MENU_MODES; i++)
+    {
+        if(Popups[i].menu == menu)
+        {
+            MUI_DisposeObject(Popups[i].strip);
+            Popups[i].menu = NULL;
+            Popups[i].strip = NULL;
+            menu->mui_obj = NULL;
+            return TRUE;
+        }
+    }
+
+    // Free menu item.  Vim removes the children of a menu before the menu, so
+    // the menu it was added to is still there.
+    Object *p = menu->parent ? (Object *) menu->parent->mui_obj : NULL;
+
+    if(!p)
+    {
+        GetAttr(MUIA_Parent, m, (IPTR *) &p);
+    }
+
     DoMethod(p ? p : me, MUIM_Family_Remove, m);
     MUI_DisposeObject(m);
     menu->mui_obj = NULL;
@@ -3160,12 +3235,17 @@ METHOD(VimMenu, AddMenuItem, ParentID, ID, Label)
         return (IPTR) NULL;
     }
 
-    // Add item to menu and set callback
+    // Add item to menu and set callback.  Popup menu items come through
+    // VimConContextMenuChoice instead.
     DoMethod(m, MUIM_Family_AddTail, i);
     ((vimmenu_T *) msg->ID)->mui_obj = i;
-    DoMethod(i, MUIM_Notify, (IPTR) MUIA_Menuitem_Trigger,
-        (IPTR) MUIV_EveryTime, (IPTR) Con, (IPTR) 2,
-        (IPTR) M_ID(VimCon, Callback), (IPTR) msg->ID);
+
+    if(!gui_mui_in_popup((vimmenu_T *) msg->ID))
+    {
+        DoMethod(i, MUIM_Notify, (IPTR) MUIA_Menuitem_Trigger,
+            (IPTR) MUIV_EveryTime, (IPTR) Con, (IPTR) 2,
+            (IPTR) M_ID(VimCon, Callback), (IPTR) msg->ID);
+    }
 
     return (IPTR) i;
 }
@@ -3868,6 +3948,9 @@ int gui_mch_wait_for_chars(int wtime)
     // Commit pending menu changes before handing control over to MUI.
     gui_mui_menu_change(FALSE);
 
+    // 'mousemodel' may have changed.
+    gui_mui_popup_enable();
+
     // Wake up after wtime milliseconds.  The timer only sets a flag that
     // GetState returns, Vim isn't called from the MUI message loop.
     if(wtime > 0)
@@ -4198,6 +4281,10 @@ int gui_mch_init(void)
             TAG_END),
         TAG_END);
 
+    // The text area's context menu while 'mousemodel' is "popup", see Popups.
+    // Never shown, VimConContextMenuBuild gives MUI the popup menu instead.
+    Pop = MUI_NewObject(MUIC_Menustrip, TAG_END);
+
     // Set up the class hierachy
     App = MUI_NewObject(MUIC_Application,
         (IPTR) MUIA_Application_UsedClasses, (IPTR) classes,
@@ -4414,6 +4501,21 @@ void gui_mch_exit(int rc UNUSED)
         MUI_DisposeObject(Tbm);
     }
 
+    if(likely(Pop))
+    {
+        MUI_DisposeObject(Pop);
+    }
+
+    for(int i = 0; i < MENU_MODES; i++)
+    {
+        if(Popups[i].strip)
+        {
+            MUI_DisposeObject(Popups[i].strip);
+            Popups[i].menu = NULL;
+            Popups[i].strip = NULL;
+        }
+    }
+
     gui_mui_tabline_free(Tab.titles);
 
     // Destroy custom classes. Must check for NULL.
@@ -4529,16 +4631,115 @@ static void gui_mui_menu_change(int begin)
 }
 
 //------------------------------------------------------------------------------
+// gui_mui_popup_add - Make a Menustrip for a popup menu (a "PopUp" root)
+//------------------------------------------------------------------------------
+static void gui_mui_popup_add(vimmenu_T *menu)
+{
+    int i = 0;
+
+    while(i < MENU_MODES && Popups[i].menu)
+    {
+        i++;
+    }
+
+    // Vim has one for each mode, no more.
+    if(unlikely(i == MENU_MODES))
+    {
+        internal_error("gui_mui_popup_add()");
+        return;
+    }
+
+    // The items go in the Menu, which has the Vim menu as user data like the
+    // window's menus.
+    Object *m = NULL, *s = MUI_NewObject(MUIC_Menustrip,
+        (IPTR) MUIA_Family_Child, (IPTR) (m = MUI_NewObject(MUIC_Menu,
+            (IPTR) MUIA_Menu_Title, (IPTR) "Vim",
+            (IPTR) MUIA_UserData, (IPTR) menu,
+            TAG_END)),
+        TAG_END);
+
+    if(unlikely(!s))
+    {
+        emsg(_(e_out_of_memory));
+        return;
+    }
+
+    Popups[i].menu = menu;
+    Popups[i].strip = s;
+    menu->mui_obj = m;
+}
+
+//------------------------------------------------------------------------------
+// gui_mui_popup_strip - The Menustrip of the popup menu of the current mode,
+//                       NULL if it has none or it's empty
+//------------------------------------------------------------------------------
+static Object *gui_mui_popup_strip(void)
+{
+    // What Vim appends to "PopUp" for each mode, by MENU_INDEX_ value, as
+    // menu_mode_chars in menu.c.
+    static const char *modes[] = {"n", "v", "s", "o", "i", "c", "tl"};
+    int flag = get_menu_mode_flag();
+
+    for(int i = 0; i < (int) ARRAY_LENGTH(modes); i++)
+    {
+        if(flag != 1 << i)
+        {
+            continue;
+        }
+
+        for(int j = 0; j < MENU_MODES; j++)
+        {
+            vimmenu_T *menu = Popups[j].menu;
+
+            if(menu && menu->children && !STRCMP(menu->name + 5, modes[i]))
+            {
+                return Popups[j].strip;
+            }
+        }
+    }
+
+    return NULL;
+}
+
+//------------------------------------------------------------------------------
+// gui_mui_popup_enable - The right mouse button over the text area shows the
+//                        popup menu when 'mousemodel' is "popup" or
+//                        "popup_setpos", the window's menus otherwise
+//------------------------------------------------------------------------------
+static void gui_mui_popup_enable(void)
+{
+    static int enabled = FALSE;
+    int enable = Pop && mouse_model_popup();
+
+    if(enable != enabled)
+    {
+        enabled = enable;
+        set(Con, MUIA_ContextMenu, (IPTR) (enable ? Pop : NULL));
+    }
+}
+
+//------------------------------------------------------------------------------
 // gui_mch_add_menu
 //------------------------------------------------------------------------------
 void gui_mch_add_menu(vimmenu_T *menu, int index UNUSED)
 {
-    if(unlikely(menu_is_popup(menu->name) || menu_is_toolbar(menu->name)))
+    if(unlikely(menu_is_toolbar(menu->name)))
     {
         return;
     }
 
-    gui_mui_menu_change(TRUE);
+    // A popup menu gets a Menustrip of its own, its submenus go in it.
+    if(unlikely(!menu->parent && menu_is_popup(menu->name)))
+    {
+        gui_mui_popup_add(menu);
+        return;
+    }
+
+    if(likely(!gui_mui_in_popup(menu)))
+    {
+        gui_mui_menu_change(TRUE);
+    }
+
     (void) DoMethod(Mnu, M_ID(VimMenu, AddMenu), (IPTR) menu->parent,
         (IPTR) menu, (IPTR) menu->dname);
 }
@@ -4559,12 +4760,6 @@ void gui_mch_add_menu_item(vimmenu_T *menu, int index UNUSED)
         return;
     }
 
-    // Ignore popups for now
-    if(unlikely(menu_is_popup(p->name)))
-    {
-        return;
-    }
-
     // Menu items can be proper menu items or toolbar buttons
     if(unlikely(menu_is_toolbar(p->name) && !menu_is_separator(menu->name)))
     {
@@ -4573,7 +4768,10 @@ void gui_mch_add_menu_item(vimmenu_T *menu, int index UNUSED)
         return;
     }
 
-    gui_mui_menu_change(TRUE);
+    if(likely(!gui_mui_in_popup(menu)))
+    {
+        gui_mui_menu_change(TRUE);
+    }
 
     // A menu spacer?
     if(unlikely(menu_is_separator(menu->name)))
@@ -4601,7 +4799,11 @@ void gui_mch_show_toolbar(int showit)
 //------------------------------------------------------------------------------
 void gui_mch_destroy_menu(vimmenu_T *menu)
 {
-    gui_mui_menu_change(TRUE);
+    if(likely(!gui_mui_in_popup(menu)))
+    {
+        gui_mui_menu_change(TRUE);
+    }
+
     (void) DoMethod(Mnu, M_ID(VimMenu, RemoveMenu), (IPTR) menu);
 }
 
@@ -4629,7 +4831,8 @@ void gui_mch_draw_menubar(void)
 }
 
 //------------------------------------------------------------------------------
-// gui_mch_show_popupmenu - Not supported
+// gui_mch_show_popupmenu - Not supported (:popup).  MUI shows the popup menu
+//                          itself, see VimConContextMenuBuild.
 //------------------------------------------------------------------------------
 void gui_mch_show_popupmenu(vimmenu_T *menu UNUSED)
 {
