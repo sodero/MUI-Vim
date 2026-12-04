@@ -108,20 +108,6 @@ struct CyberGfxIFace *ICyberGfx = NULL;
 #endif
 
 //------------------------------------------------------------------------------
-// Debug
-//------------------------------------------------------------------------------
-#ifdef __amigaos4__
-# define KPrintF DebugPrintF
-#endif
-#ifdef __AROS__
-# ifndef KPrintF
-#  define KPrintF kprintf
-# endif
-#endif
-#define HERE \
-do { static int c; KPrintF("%s[%ld]:%ld\n",__func__,__LINE__,++c); } while(0)
-
-//------------------------------------------------------------------------------
 // Macros - MUI
 //------------------------------------------------------------------------------
 #ifdef __MORPHOS__
@@ -289,7 +275,7 @@ static LONG VimConPen(struct VimConData *my, ULONG rgb)
         }
     }
 
-    if(unlikely(!my->cm))
+    if(!my->cm)
     {
         return 1;
     }
@@ -299,7 +285,7 @@ static LONG VimConPen(struct VimConData *my, ULONG rgb)
           b = (rgb & 0xff) * 0x01010101;
 
     // Out of cache slots, use the closest pen without allocating.
-    if(unlikely(my->pens == MUIVIM_PENS_MAX))
+    if(my->pens == MUIVIM_PENS_MAX)
     {
         return FindColor(my->cm, r, g, b, -1);
     }
@@ -307,7 +293,7 @@ static LONG VimConPen(struct VimConData *my, ULONG rgb)
     LONG pen = ObtainBestPen(my->cm, r, g, b, OBP_Precision, PRECISION_IMAGE,
         TAG_DONE);
 
-    if(unlikely(pen < 0))
+    if(pen < 0)
     {
         return FindColor(my->cm, r, g, b, -1);
     }
@@ -341,7 +327,7 @@ static void VimConReleasePens(struct VimConData *my)
 static void VimConFill(struct VimConData *my, int x, int y, int w, int h,
     ULONG rgb)
 {
-    if(unlikely(w < 1 || h < 1))
+    if(w < 1 || h < 1)
     {
         return;
     }
@@ -360,7 +346,7 @@ static void VimConFill(struct VimConData *my, int x, int y, int w, int h,
 //------------------------------------------------------------------------------
 static void VimConInvert(struct VimConData *my, int x, int y, int w, int h)
 {
-    if(unlikely(w < 1 || h < 1))
+    if(w < 1 || h < 1)
     {
         return;
     }
@@ -377,7 +363,7 @@ static void VimConInvert(struct VimConData *my, int x, int y, int w, int h)
 static void VimConMove(struct VimConData *my, int xs, int ys, int xd, int yd,
     int w, int h)
 {
-    if(unlikely(w < 1 || h < 1))
+    if(w < 1 || h < 1)
     {
         return;
     }
@@ -405,7 +391,7 @@ METHOD(VimCon, AppMessage, Message)
     struct AppMessage *m = (struct AppMessage *) msg->Message;
     char_u **fnames = calloc(m->am_NumArgs, sizeof(char_u *));
 
-    if(unlikely(!fnames))
+    if(!fnames)
     {
         emsg(_(e_out_of_memory));
         return 0;
@@ -423,7 +409,7 @@ METHOD(VimCon, AppMessage, Message)
         // If we can get a read lock, Vim might be able to use this.
         BPTR f = Lock((STRPTR) m->am_ArgList[arg++].wa_Name, ACCESS_READ);
 
-        if(unlikely(!f))
+        if(!f)
         {
             continue;
         }
@@ -431,7 +417,7 @@ METHOD(VimCon, AppMessage, Message)
         // Allocate buffer for current filename.
         char_u *fn = calloc(PATH_MAX, sizeof(char_u));
 
-        if(unlikely(!fn))
+        if(!fn)
         {
             UnLock(f);
 
@@ -445,7 +431,7 @@ METHOD(VimCon, AppMessage, Message)
             break;
         }
 
-        if(likely(NameFromLock(f, (STRPTR) fn, PATH_MAX)))
+        if(NameFromLock(f, (STRPTR) fn, PATH_MAX))
         {
             fnames[nfiles++] = fn;
         }
@@ -458,7 +444,7 @@ METHOD(VimCon, AppMessage, Message)
     }
 
     // Don't do anything if all we get is garbage.
-    if(unlikely(nfiles <= 0))
+    if(nfiles <= 0)
     {
         // Nothing to pass over to Vim.
         free(fnames);
@@ -478,12 +464,12 @@ METHOD(VimCon, AppMessage, Message)
 
     // There was something among the arguments that we could not acquire a read
     // lock for. Shrink list before handing it over to Vim.
-    if(unlikely(nfiles < m->am_NumArgs))
+    if(nfiles < m->am_NumArgs)
     {
         char_u **shrunk = calloc(nfiles, sizeof(char_u *));
 
         // Keep the old list if this fails, Vim only looks at nfiles of them.
-        if(likely(shrunk))
+        if(shrunk)
         {
             // Copy old contents to new list.
             for(arg = 0; arg < nfiles; ++arg)
@@ -514,14 +500,14 @@ METHOD(VimCon, AppMessage, Message)
 //------------------------------------------------------------------------------
 METHOD0(VimCon, StopBlink)
 {
-    if(unlikely(!my->blink || my->block))
+    if(!my->blink || my->block)
     {
         return FALSE;
     }
 
     // Remove input handler and reset status.  Without a bitmap we're not set
     // up, cleanup removed the handler.
-    if(likely(my->bm))
+    if(my->bm)
     {
         DoMethod(_app(me), MUIM_Application_RemInputHandler, &my->ticker);
     }
@@ -573,7 +559,7 @@ METHOD0(VimCon, AboutMUI)
 //------------------------------------------------------------------------------
 METHOD0(VimCon, Clear)
 {
-    if(unlikely(!my->bm || !my->width || !my->height))
+    if(!my->bm || !my->width || !my->height)
     {
         return FALSE;
     }
@@ -605,8 +591,8 @@ METHOD0(VimCon, StartBlink)
 {
     // Nothing to do if not set up, inactive, enabled or any of the delays
     // (wait, on, off) are 0.
-    if(unlikely(my->block || !my->bm || !gui.in_focus || my->blink ||
-        !my->cursor[0] || !my->cursor[1] || !my->cursor[2]))
+    if(my->block || !my->bm || !gui.in_focus || my->blink ||
+        !my->cursor[0] || !my->cursor[1] || !my->cursor[2])
     {
         return FALSE;
     }
@@ -662,7 +648,7 @@ METHOD(VimCon, Browse, Title, Drawer, File, Pattern, Save, Dirs)
         (IPTR) ASLFR_DrawersOnly, msg->Dirs,
         TAG_DONE);
 
-    if(unlikely(!req))
+    if(!req)
     {
         emsg(_(e_out_of_memory));
         return (IPTR) NULL;
@@ -678,7 +664,7 @@ METHOD(VimCon, Browse, Title, Drawer, File, Pattern, Save, Dirs)
         // An empty drawer is the current one, give Vim the full path.
         res = (STRPTR) FullName_save((char_u *) req->fr_Drawer, FALSE);
     }
-    else if(likely(ok && *req->fr_File))
+    else if(ok && *req->fr_File)
     {
         // 2 extra bytes for term 0 + AddPart() separator
         size_t s = STRLEN(req->fr_Drawer) + STRLEN(req->fr_File) + 2;
@@ -686,7 +672,7 @@ METHOD(VimCon, Browse, Title, Drawer, File, Pattern, Save, Dirs)
         // Vim will take care of freeing this memory.
         res = calloc(s, sizeof(unsigned char));
 
-        if(likely(res))
+        if(res)
         {
             // Prepare the result
             STRCPY(res, req->fr_Drawer);
@@ -721,7 +707,7 @@ METHOD(VimCon, Dialog, Title, Message, Buttons, Default, Text)
     // The labels are made in place, they are never longer than the input.
     char_u *buf = vim_strsave((char_u *) msg->Buttons);
 
-    if(unlikely(!buf))
+    if(!buf)
     {
         return (IPTR) -1;
     }
@@ -732,7 +718,7 @@ METHOD(VimCon, Dialog, Title, Message, Buttons, Default, Text)
             (IPTR) (vim_strchr(p_go, GO_VERTICAL) == NULL),
         TAG_END);
 
-    if(unlikely(!grp))
+    if(!grp)
     {
         vim_free(buf);
         return (IPTR) -1;
@@ -785,7 +771,7 @@ METHOD(VimCon, Dialog, Title, Message, Buttons, Default, Text)
             (IPTR) MUIA_ControlChar, (IPTR) TOLOWER_LOC(key),
             TAG_END);
 
-        if(unlikely(!btn))
+        if(!btn)
         {
             MUI_DisposeObject(grp);
             vim_free(buf);
@@ -817,7 +803,7 @@ METHOD(VimCon, Dialog, Title, Message, Buttons, Default, Text)
             (IPTR) MUIA_String_Contents, (IPTR) msg->Text,
             TAG_END);
 
-        if(unlikely(!str))
+        if(!str)
         {
             MUI_DisposeObject(grp);
             return (IPTR) -1;
@@ -855,7 +841,7 @@ METHOD(VimCon, Dialog, Title, Message, Buttons, Default, Text)
             TAG_END),
         TAG_END);
 
-    if(unlikely(!dlg))
+    if(!dlg)
     {
         return (IPTR) -1;
     }
@@ -879,7 +865,7 @@ METHOD(VimCon, Dialog, Title, Message, Buttons, Default, Text)
     BOOL quit = FALSE, brk = FALSE;
     get(dlg, MUIA_Window_Open, &opened);
 
-    if(likely(opened))
+    if(opened)
     {
         if(act)
         {
@@ -897,16 +883,16 @@ METHOD(VimCon, Dialog, Title, Message, Buttons, Default, Text)
             {
                 res = id - MUIV_VimCon_Dialog_ID;
             }
-            else if(unlikely(id == (IPTR) MUIV_Application_ReturnID_Quit))
+            else if(id == (IPTR) MUIV_Application_ReturnID_Quit)
             {
                 quit = TRUE;
                 res = 0;
             }
-            else if(likely(sig))
+            else if(sig)
             {
                 sig = Wait(sig | SIGBREAKF_CTRL_C);
 
-                if(unlikely(sig & SIGBREAKF_CTRL_C))
+                if(sig & SIGBREAKF_CTRL_C)
                 {
                     brk = TRUE;
                     res = 0;
@@ -920,7 +906,7 @@ METHOD(VimCon, Dialog, Title, Message, Buttons, Default, Text)
             STRPTR txt = NULL;
             get(str, MUIA_String_Contents, &txt);
 
-            if(likely(txt))
+            if(txt)
             {
                 vim_strncpy((char_u *) msg->Text, (char_u *) txt, IOSIZE - 1);
             }
@@ -933,19 +919,19 @@ METHOD(VimCon, Dialog, Title, Message, Buttons, Default, Text)
     DoMethod(App, OM_REMMEMBER, dlg);
     MUI_DisposeObject(dlg);
 
-    if(likely(opened))
+    if(opened)
     {
         // Give the keyboard back to Vim.
         set(Win, MUIA_Window_Activate, TRUE);
     }
 
-    if(unlikely(quit))
+    if(quit)
     {
         DoMethod(App, MUIM_Application_ReturnID,
             (IPTR) MUIV_Application_ReturnID_Quit);
     }
 
-    if(unlikely(brk))
+    if(brk)
     {
         SetSignal(SIGBREAKF_CTRL_C, SIGBREAKF_CTRL_C);
     }
@@ -968,7 +954,7 @@ METHOD(VimCon, GetScreenDim, WidthPtr, HeightPtr)
 
     // Not set up (iconified), the window can't change size now.  As far as
     // Vim is concerned the screen is exactly as big as the shell.
-    if(unlikely(!my->bm || !_window(me)))
+    if(!my->bm || !_window(me))
     {
         *w = gui.num_cols * gui.char_width + gui_get_base_width();
         *h = gui.num_rows * gui.char_height + gui_get_base_height();
@@ -996,7 +982,7 @@ METHOD(VimCon, GetScreenDim, WidthPtr, HeightPtr)
 METHOD(VimCon, SetShellSize, Width, Height, Direction)
 {
     // Not set up (iconified), nothing to resize.
-    if(unlikely(!my->bm))
+    if(!my->bm)
     {
         return FALSE;
     }
@@ -1048,7 +1034,7 @@ METHOD(VimCon, SetShellSize, Width, Height, Direction)
 METHOD(VimCon, SetWinPos, X, Y)
 {
     // Not set up (iconified), nothing to move.
-    if(unlikely(!my->bm))
+    if(!my->bm)
     {
         return FALSE;
     }
@@ -1080,7 +1066,7 @@ METHOD(VimCon, SetWinPos, X, Y)
 //------------------------------------------------------------------------------
 METHOD(VimCon, SetTitle, Title)
 {
-    if(unlikely(!msg->Title))
+    if(!msg->Title)
     {
         return FALSE;
     }
@@ -1097,7 +1083,7 @@ METHOD(VimCon, SetTitle, Title)
 METHOD0(VimCon, Ticker)
 {
     // Only on (2) or off (1) here.
-    if(unlikely(my->blink < 1 || my->blink > 2))
+    if(my->blink < 1 || my->blink > 2)
     {
         // Stop, or we'll be back on the next tick.
         DoMethod(_app(me), MUIM_Application_RemInputHandler, &my->ticker);
@@ -1203,7 +1189,7 @@ MUIDSP void VimConDirty(struct VimConData *my, int x1, int y1, int x2, int y2)
     // Grow dirty region if it doesn't cover the new one. Check bounds.
     if(x1 < my->xd1)
     {
-        if(likely(x1 >= 0 && x1 < my->width))
+        if(x1 >= 0 && x1 < my->width)
         {
             my->xd1 = x1;
         }
@@ -1215,7 +1201,7 @@ MUIDSP void VimConDirty(struct VimConData *my, int x1, int y1, int x2, int y2)
 
     if(x2 > my->xd2)
     {
-        if(likely(x2 >= x1 && x2 < my->width))
+        if(x2 >= x1 && x2 < my->width)
         {
             my->xd2 = x2;
         }
@@ -1227,7 +1213,7 @@ MUIDSP void VimConDirty(struct VimConData *my, int x1, int y1, int x2, int y2)
 
     if(y1 < my->yd1)
     {
-        if(likely((y1 >= 0 && y1 < my->height)))
+        if((y1 >= 0 && y1 < my->height))
         {
             my->yd1 = y1;
         }
@@ -1239,7 +1225,7 @@ MUIDSP void VimConDirty(struct VimConData *my, int x1, int y1, int x2, int y2)
 
     if(y2 > my->yd2)
     {
-        if(likely((y2 >= y1 && y2 < my->height)))
+        if((y2 >= y1 && y2 < my->height))
         {
             my->yd2 = y2;
         }
@@ -1272,7 +1258,7 @@ MUIDSP void VimConClean(struct VimConData *my)
 METHOD(VimCon, DrawHollowCursor, Row, Col, Color)
 {
     // Not set up (iconified), nothing to draw into.
-    if(unlikely(!my->bm))
+    if(!my->bm)
     {
         return FALSE;
     }
@@ -1280,7 +1266,7 @@ METHOD(VimCon, DrawHollowCursor, Row, Col, Color)
     int x1 = msg->Col * my->xdelta, y1 = msg->Row * my->ydelta,
         x2 = x1 + my->xdelta - 1, y2 = y1 + my->ydelta - 1;
 
-    if(unlikely(x2 <= x1 || y2 <= y1))
+    if(x2 <= x1 || y2 <= y1)
     {
         return FALSE;
     }
@@ -1305,7 +1291,7 @@ METHOD(VimCon, DrawHollowCursor, Row, Col, Color)
 METHOD(VimCon, DrawPartCursor, Row, Col, Width, Height, Color)
 {
     // Not set up (iconified), nothing to draw into.
-    if(unlikely(!my->bm))
+    if(!my->bm)
     {
         return FALSE;
     }
@@ -1316,7 +1302,7 @@ METHOD(VimCon, DrawPartCursor, Row, Col, Width, Height, Color)
         y = msg->Row * my->ydelta + my->ydelta - msg->Height,
         ys = msg->Height;
 
-    if(unlikely(xs < 1 || ys < 1))
+    if(xs < 1 || ys < 1)
     {
         return FALSE;
     }
@@ -1337,7 +1323,7 @@ METHOD(VimCon, DrawPartCursor, Row, Col, Width, Height, Color)
 METHOD(VimCon, InvertRect, Row, Col, Rows, Cols)
 {
     // Not set up (iconified), nothing to draw into.
-    if(unlikely(!my->bm))
+    if(!my->bm)
     {
         return FALSE;
     }
@@ -1345,7 +1331,7 @@ METHOD(VimCon, InvertRect, Row, Col, Rows, Cols)
     int x = msg->Col * my->xdelta, xs = my->xdelta * msg->Cols,
         y = msg->Row * my->ydelta, ys = my->ydelta * msg->Rows;
 
-    if(unlikely(xs < 1 || ys < 1))
+    if(xs < 1 || ys < 1)
     {
         return FALSE;
     }
@@ -1367,7 +1353,7 @@ METHOD(VimCon, InvertRect, Row, Col, Rows, Cols)
 METHOD(VimCon, FillBlock, Row1, Col1, Row2, Col2, Color)
 {
     // Not set up (iconified), nothing to draw into.
-    if(unlikely(!my->bm))
+    if(!my->bm)
     {
         return FALSE;
     }
@@ -1375,7 +1361,7 @@ METHOD(VimCon, FillBlock, Row1, Col1, Row2, Col2, Color)
     int x = msg->Col1 * my->xdelta, xs = my->xdelta * (msg->Col2 + 1) - x,
         y = msg->Row1 * my->ydelta, ys = my->ydelta * (msg->Row2 + 1) - y;
 
-    if(unlikely(xs < 1 || ys < 1))
+    if(xs < 1 || ys < 1)
     {
         return FALSE;
     }
@@ -1410,14 +1396,14 @@ METHOD(VimCon, FillBlock, Row1, Col1, Row2, Col2, Color)
 METHOD(VimCon, DeleteLines, Row, Lines, RegLeft, RegRight, RegBottom, Color)
 {
     // Not set up (iconified), nothing to draw into.
-    if(unlikely(!my->bm))
+    if(!my->bm)
     {
         return FALSE;
     }
 
     int n = (int) msg->Lines;
 
-    if(unlikely(!n))
+    if(!n)
     {
         return FALSE;
     }
@@ -1520,26 +1506,26 @@ METHOD(VimCon, SetBgColor, Color)
 METHOD(VimCon, DrawString, Row, Col, Str, Len, Flags)
 {
     // Not set up (iconified), nothing to draw into.
-    if(unlikely(!my->bm))
+    if(!my->bm)
     {
         return FALSE;
     }
 
     // Style and draw mode only change with the flags.
-    if(unlikely(my->drawflags != msg->Flags))
+    if(my->drawflags != msg->Flags)
     {
         my->drawflags = msg->Flags;
 
         IPTR style = FS_NORMAL;
 
         // Translate Vim bold flag.
-        if(likely(msg->Flags & DRAW_BOLD))
+        if(msg->Flags & DRAW_BOLD)
         {
             style |= FSF_BOLD;
         }
 
         // Translate Vim underline flag.
-        if(unlikely(msg->Flags & DRAW_UNDERL))
+        if(msg->Flags & DRAW_UNDERL)
         {
             style |= FSF_UNDERLINED;
         }
@@ -1547,7 +1533,7 @@ METHOD(VimCon, DrawString, Row, Col, Str, Len, Flags)
         IPTR mode = JAM2;
 
         // Translate Vim transparency flag.
-        if(unlikely(msg->Flags & DRAW_TRANSP))
+        if(msg->Flags & DRAW_TRANSP)
         {
             mode = JAM1;
         }
@@ -1589,7 +1575,7 @@ MUIDSP IPTR VimConNew(Class *cls, Object *obj, struct opSet *msg)
     obj = (Object *) DoSuperMethod(cls, obj, OM_NEW, tags, NULL);
 
     // Creating the application fails, gui_mch_init() reports it.
-    if(unlikely(!obj))
+    if(!obj)
     {
         return (IPTR) NULL;
     }
@@ -1658,7 +1644,7 @@ MUIDSP IPTR VimConSetupBitmap(Class *cls, Object *obj)
         );
 
     // The window doesn't open, gui_mch_init() reports it.
-    if(unlikely(!my->bm))
+    if(!my->bm)
     {
         return FALSE;
     }
@@ -1683,7 +1669,7 @@ MUIDSP IPTR VimConSetupBitmap(Class *cls, Object *obj)
 
     // If we aren't using a bitmap font we need to do more work to determine the
     // right amount of spacing necessary to avoid overlap
-    if(unlikely(!(my->rp.Font->tf_Flags & FPF_DESIGNED)))
+    if(!(my->rp.Font->tf_Flags & FPF_DESIGNED))
     {
         struct TextExtent te;
         TextExtent(&my->rp, (STRPTR) "VI", 2, &te);
@@ -1706,7 +1692,7 @@ MUIDSP IPTR VimConSetup(Class *cls, Object *obj, struct MUI_RenderInfo *msg)
 {
     // Setup parent class, if this fails the window doesn't open and
     // gui_mch_init() reports it.
-    if(unlikely(!DoSuperMethodA(cls, obj, (Msg) msg)))
+    if(!DoSuperMethodA(cls, obj, (Msg) msg))
     {
         return FALSE;
     }
@@ -1717,7 +1703,7 @@ MUIDSP IPTR VimConSetup(Class *cls, Object *obj, struct MUI_RenderInfo *msg)
     my->cm = _screen(obj)->ViewPort.ColorMap;
 #endif
 
-    if(unlikely(!VimConSetupBitmap(cls, obj)))
+    if(!VimConSetupBitmap(cls, obj))
     {
         return FALSE;
     }
@@ -1736,7 +1722,7 @@ MUIDSP IPTR VimConSetup(Class *cls, Object *obj, struct MUI_RenderInfo *msg)
     my->block = FALSE;
 
     // Install blink handler if previously present
-    if(likely(my->blink))
+    if(my->blink)
     {
         DoMethod(_app(obj), MUIM_Application_AddInputHandler, &my->ticker);
     }
@@ -1754,7 +1740,7 @@ MUIDSP IPTR VimConCleanup(Class *cls, Object *obj, Msg msg)
     struct VimConData *my = INST_DATA(cls,obj);
 
     // Remove cursor blink timer if present
-    if(likely(my->blink))
+    if(my->blink)
     {
         DoMethod(_app(obj), MUIM_Application_RemInputHandler, &my->ticker);
     }
@@ -1763,7 +1749,7 @@ MUIDSP IPTR VimConCleanup(Class *cls, Object *obj, Msg msg)
     DoMethod(_win(obj), MUIM_Window_RemEventHandler, &my->event);
 
     // Free off screen buffer
-    if(likely(my->bm))
+    if(my->bm)
     {
         FreeBitMap(my->bm);
         my->bm = NULL;
@@ -1787,7 +1773,7 @@ static void VimConAddEvent(Class *cls, Object *obj, IPTR event)
     struct VimConData *my = INST_DATA(cls,obj);
 
     // Don't add events more than once.
-    if(unlikely(event == (my->event.ehn_Events & event)))
+    if(event == (my->event.ehn_Events & event))
     {
         return;
     }
@@ -1808,7 +1794,7 @@ static void VimConRemEvent(Class *cls, Object *obj, ULONG event)
     struct VimConData *my = INST_DATA(cls,obj);
 
     // Don't remove what's not there.
-    if(unlikely(!(my->event.ehn_Events & event)))
+    if(!(my->event.ehn_Events & event))
     {
         return;
     }
@@ -1873,13 +1859,13 @@ MUIDSP int VimConMouseMove(Class *cls, Object *obj,
     static int x = 0, y = 0, tick = FALSE;
 
     // Replace MOUSEMOVE with INTUITICKS when we're outside
-    if(unlikely(VimConMouseOutside(my, msg->imsg)))
+    if(VimConMouseOutside(my, msg->imsg))
     {
         int event = VimConMouseScrollEvent(cls, obj, msg);
         gui_send_mouse_event(event, x, y, FALSE, 0);
 
         // But only do it once
-        if(unlikely(!tick))
+        if(!tick)
         {
             VimConRemEvent(cls, obj, IDCMP_MOUSEMOVE);
             VimConAddEvent(cls, obj, IDCMP_INTUITICKS);
@@ -1893,7 +1879,7 @@ MUIDSP int VimConMouseMove(Class *cls, Object *obj,
         y = msg->imsg->MouseY - my->top;
 
         // But only do it once
-        if(unlikely(tick))
+        if(tick)
         {
             VimConRemEvent(cls, obj, IDCMP_INTUITICKS);
             VimConAddEvent(cls, obj, IDCMP_MOUSEMOVE);
@@ -2066,7 +2052,7 @@ MUIDSP int VimConHandleRaw(struct VimConData *my, struct MUIP_HandleEvent *msg)
         default: return FALSE;
     }
 
-    if(unlikely(!c))
+    if(!c)
     {
         return FALSE;
     }
@@ -2084,14 +2070,14 @@ MUIDSP int VimConHandleRaw(struct VimConData *my, struct MUIP_HandleEvent *msg)
 
     int l = 0;
 
-    if(unlikely(m))
+    if(m)
     {
         s[l++] = CSI;
         s[l++] = KS_MODIFIER;
         s[l++] = (char_u) m;
     }
 
-    if(likely(IS_SPECIAL(c)))
+    if(IS_SPECIAL(c))
     {
         s[l++] = CSI;
         s[l++] = K_SECOND(c);
@@ -2117,7 +2103,7 @@ MUIDSP IPTR VimConHandleEvent(Class *cls, Object *obj,
     struct VimConData *my = INST_DATA(cls,obj);
     int handled = FALSE;
 
-    if(likely(msg->imsg->Class == IDCMP_RAWKEY))
+    if(msg->imsg->Class == IDCMP_RAWKEY)
     {
         handled = VimConHandleRaw(my, msg);
     }
@@ -2171,7 +2157,7 @@ MUIDSP IPTR VimConMinMax(Class *cls, Object *obj, struct MUIP_AskMinMax *msg)
     struct VimConData *my = INST_DATA(cls,obj);
 
     // Can't happen, MUI asks only after MUIM_Setup succeeded.
-    if(unlikely(!my->bm))
+    if(!my->bm)
     {
         return r;
     }
@@ -2203,9 +2189,9 @@ MUIDSP IPTR VimConDraw(Class *cls, Object *obj, struct MUIP_Draw *msg)
     struct VimConData *my = INST_DATA(cls,obj);
 
     // Update dirty parts.
-    if(likely(msg->flags & MADF_DRAWUPDATE))
+    if(msg->flags & MADF_DRAWUPDATE)
     {
-        if(unlikely(my->xd1 == INT_MAX))
+        if(my->xd1 == INT_MAX)
         {
             // No dirt.
             return r;
@@ -2221,9 +2207,9 @@ MUIDSP IPTR VimConDraw(Class *cls, Object *obj, struct MUIP_Draw *msg)
     }
     // Update everything.
     else
-    if(unlikely(msg->flags & MADF_DRAWOBJECT))
+    if(msg->flags & MADF_DRAWOBJECT)
     {
-        if(likely(my->width < _mwidth(obj)))
+        if(my->width < _mwidth(obj))
         {
             // We're wider. Clear new bitmap area before showing it.
             VimConFill(my, my->width, 0,  _mwidth(obj) - my->width,
@@ -2231,7 +2217,7 @@ MUIDSP IPTR VimConDraw(Class *cls, Object *obj, struct MUIP_Draw *msg)
             my->xgrew = my->width < my->xgrew ? my->width : my->xgrew;
         }
 
-        if(likely(my->height < _mheight(obj)))
+        if(my->height < _mheight(obj))
         {
             // We're taller. Clear new bitmap area before showing it.
             VimConFill(my, 0, my->height, _mwidth(obj), _mheight(obj) -
@@ -2265,7 +2251,7 @@ MUIDSP IPTR VimConDraw(Class *cls, Object *obj, struct MUIP_Draw *msg)
 //------------------------------------------------------------------------------
 METHOD0(VimCon, Flush)
 {
-    if(unlikely(!my->bm))
+    if(!my->bm)
     {
         return FALSE;
     }
@@ -2283,7 +2269,7 @@ METHOD(VimCon, Callback, VimMenuPtr)
 {
     vimmenu_T *mp = (vimmenu_T *) msg->VimMenuPtr;
 
-    if(unlikely(!mp || !mp->cb))
+    if(!mp || !mp->cb)
     {
         return FALSE;
     }
@@ -2388,18 +2374,18 @@ METHOD0(VimCon, GetState)
     // The window was shown or resized.  Let Vim know our size, it redraws
     // if the number of rows or columns changed.  A new off screen buffer is
     // empty, repaint all of it.
-    if(unlikely(my->state & MUIV_VimCon_State_Reset))
+    if(my->state & MUIV_VimCon_State_Reset)
     {
         my->state &= ~MUIV_VimCon_State_Reset;
 
         // Closed again (iconified) before we got here, setup and show will
         // set Reset again.
-        if(likely(my->bm))
+        if(my->bm)
         {
             long rows = Rows, cols = Columns;
             gui_resize_shell(my->width, my->height);
 
-            if(unlikely(my->fresh && my->width && my->height))
+            if(my->fresh && my->width && my->height)
             {
                 my->fresh = FALSE;
                 VimConFill(my, 0, 0, my->width, my->height, gui.back_pixel);
@@ -2430,7 +2416,7 @@ METHOD0(VimCon, GetState)
     }
 
     // A button in the find or replace dialog was pressed.
-    if(unlikely(my->findrepl))
+    if(my->findrepl)
     {
         int type = my->findrepl;
         my->findrepl = 0;
@@ -2439,7 +2425,7 @@ METHOD0(VimCon, GetState)
 
     // A tab was clicked, or the tab pages line menu used.  This is input like
     // a key press, unless Vim can't change tab pages now.
-    if(unlikely(my->tabsel))
+    if(my->tabsel)
     {
         int nr = my->tabsel;
         my->tabsel = 0;
@@ -2450,7 +2436,7 @@ METHOD0(VimCon, GetState)
         }
     }
 
-    if(unlikely(my->tabmenu))
+    if(my->tabmenu)
     {
         int event = my->tabmenu;
         my->tabmenu = 0;
@@ -2459,20 +2445,20 @@ METHOD0(VimCon, GetState)
     }
 
     // Can't idle and X at the same time
-    if(likely(my->state == MUIV_VimCon_State_Idle))
+    if(my->state == MUIV_VimCon_State_Idle)
     {
         return MUIV_VimCon_State_Idle;
     }
 
     // Yields take precendence over timeouts
-    if(unlikely(my->state & MUIV_VimCon_State_Yield))
+    if(my->state & MUIV_VimCon_State_Yield)
     {
         my->state = MUIV_VimCon_State_Idle;
         return MUIV_VimCon_State_Yield;
     }
 
     // Timeout takes precedence over nothing
-    if(unlikely(my->state & MUIV_VimCon_State_Timeout))
+    if(my->state & MUIV_VimCon_State_Timeout)
     {
         my->state = MUIV_VimCon_State_Idle;
         return MUIV_VimCon_State_Timeout;
@@ -2516,7 +2502,7 @@ METHOD(VimCon, Copy, Clipboard)
 {
     Clipboard_T *cbd = (Clipboard_T *) msg->Clipboard;
 
-    if(unlikely(!cbd->owned))
+    if(!cbd->owned)
     {
         return 0;
     }
@@ -2528,7 +2514,7 @@ METHOD(VimCon, Copy, Clipboard)
     char_u *data;
     int type = clip_convert_selection(&data, &size, cbd);
 
-    if(unlikely(type == -1))
+    if(type == -1)
     {
         // Do nothing if conversion fails
         vim_free(data);
@@ -2537,7 +2523,7 @@ METHOD(VimCon, Copy, Clipboard)
 
     struct IFFHandle *iffh = AllocIFF();
 
-    if(unlikely(!iffh))
+    if(!iffh)
     {
         emsg(_(e_out_of_memory));
         vim_free(data);
@@ -2546,18 +2532,18 @@ METHOD(VimCon, Copy, Clipboard)
 
     iffh->iff_Stream = (IPTR) OpenClipboard(PRIMARY_CLIP);
 
-    if(likely(iffh->iff_Stream))
+    if(iffh->iff_Stream)
     {
         LONG ftxt = MAKE_ID('F','T','X','T'),
              chrs = MAKE_ID('C','H','R','S');
 
         InitIFFasClip(iffh);
 
-        if(likely(!OpenIFF(iffh, IFFF_WRITE)))
+        if(!OpenIFF(iffh, IFFF_WRITE))
         {
-            if(likely(!PushChunk(iffh, ftxt, ID_FORM, IFFSIZE_UNKNOWN)))
+            if(!PushChunk(iffh, ftxt, ID_FORM, IFFSIZE_UNKNOWN))
             {
-                if(likely(!PushChunk(iffh, 0, chrs, IFFSIZE_UNKNOWN)))
+                if(!PushChunk(iffh, 0, chrs, IFFSIZE_UNKNOWN))
                 {
                     WriteChunkBytes(iffh, data, size);
                     PopChunk(iffh);
@@ -2620,7 +2606,7 @@ METHOD(VimCon, Paste, Clipboard)
     Clipboard_T *cbd = (Clipboard_T *) msg->Clipboard;
     struct IFFHandle *iffh = AllocIFF();
 
-    if(unlikely(!iffh))
+    if(!iffh)
     {
         emsg(_(e_out_of_memory));
         return 0;
@@ -2628,7 +2614,7 @@ METHOD(VimCon, Paste, Clipboard)
 
     iffh->iff_Stream = (IPTR) OpenClipboard(PRIMARY_CLIP);
 
-    if(unlikely(!iffh->iff_Stream))
+    if(!iffh->iff_Stream)
     {
         FreeIFF(iffh);
         return 0;
@@ -2640,8 +2626,8 @@ METHOD(VimCon, Paste, Clipboard)
     InitIFFasClip(iffh);
 
     // Open and set stop points
-    if(likely(!OpenIFF(iffh,IFFF_READ) && !StopChunk(iffh, ftxt, chrs) &&
-        !StopChunk(iffh, ftxt, cset)))
+    if(!OpenIFF(iffh,IFFF_READ) && !StopChunk(iffh, ftxt, chrs) &&
+        !StopChunk(iffh, ftxt, cset))
     {
         LONG stat;
 
@@ -2652,7 +2638,7 @@ METHOD(VimCon, Paste, Clipboard)
             {
                 struct ContextNode *c = CurrentChunk(iffh);
 
-                if(unlikely(!c || c->cn_Type != ftxt || c->cn_ID != chrs))
+                if(!c || c->cn_Type != ftxt || c->cn_ID != chrs)
                 {
                     continue;
                 }
@@ -2661,7 +2647,7 @@ METHOD(VimCon, Paste, Clipboard)
                 LONG size = 1 << 10;
                 char_u *data = calloc(size, sizeof(char_u));
 
-                if(unlikely(!data))
+                if(!data)
                 {
                     emsg(_(e_out_of_memory));
                     break;
@@ -2674,7 +2660,7 @@ METHOD(VimCon, Paste, Clipboard)
                 {
                     char_u *next = calloc(size << 1, sizeof(char_u));
 
-                    if(unlikely(!next))
+                    if(!next)
                     {
                         emsg(_(e_out_of_memory));
                         stat = IFFERR_NOMEM;
@@ -2690,7 +2676,7 @@ METHOD(VimCon, Paste, Clipboard)
                 }
 
                 // Yank unless we ran out of memory
-                if(likely(!stat))
+                if(!stat)
                 {
                     clip_yank_selection(MCHAR, data, read, cbd);
                 }
@@ -2811,7 +2797,7 @@ METHOD(VimToolbar, AddButton, ID, Icon)
     // Traverse our static toolbar and set up a notification if we find a match.
     while(b->img != (IPTR) MUIV_TheBar_End)
     {
-        if(unlikely(b->help && b->ID == msg->Icon))
+        if(b->help && b->ID == msg->Icon)
         {
 #ifdef __AROS__
             // Use MUIM_TheBar_GetObject + standard MUIM_Notify instead of
@@ -2820,7 +2806,7 @@ METHOD(VimToolbar, AddButton, ID, Icon)
             Object *btn = (Object *) DoMethod(me, MUIM_TheBar_GetObject,
                 (IPTR) b->ID);
 
-            if(likely(btn))
+            if(btn)
             {
                 DoMethod(btn, MUIM_Notify, (IPTR) MUIA_Pressed,
                     (IPTR) FALSE, (IPTR) Con, (IPTR) 2,
@@ -2858,7 +2844,7 @@ METHOD(VimToolbar, DisableButton, ID, Grey)
     // find one, we can translate this into a MUI ID and use the TheBar method.
     while(b->img != MUIV_TheBar_End)
     {
-        if(unlikely(msg->ID == (IPTR) b->_class))
+        if(msg->ID == (IPTR) b->_class)
         {
             // ID found. Use TheBar method to disable / enable the button.
             DoMethod(me, MUIM_TheBar_SetAttr, (IPTR) b->ID,
@@ -2965,7 +2951,7 @@ MUIDSP IPTR VimToolbarNew(Class *cls, Object *obj, struct opSet *msg)
 
     obj = (Object *) DoSuperMethod(cls, obj, OM_NEW, tags, NULL);
 
-    if(likely(obj))
+    if(obj)
     {
         struct VimToolbarData *my = INST_DATA(cls,obj);
         my->btn = b;
@@ -3029,7 +3015,7 @@ CLASS_DEF(VimMenu)
 METHOD(VimMenu, Grey, ID, Grey)
 {
     // ID:s must be valid vim menu pointers
-    if(unlikely(!msg || !msg->ID))
+    if(!msg || !msg->ID)
     {
         return FALSE;
     }
@@ -3038,14 +3024,14 @@ METHOD(VimMenu, Grey, ID, Grey)
 
     // Ignore separators and popup menus: only the popup menu of the current
     // mode is shown, so its items don't need greying for other modes.
-    if(unlikely(menu_is_separator(menu->name) || gui_mui_in_popup(menu)))
+    if(menu_is_separator(menu->name) || gui_mui_in_popup(menu))
     {
         return FALSE;
     }
 
     // Some of our menu items are in fact toolbar buttons
-    if(unlikely(menu_is_toolbar(menu->name) ||
-        (menu->parent && menu_is_toolbar(menu->parent->name))))
+    if(menu_is_toolbar(menu->name) ||
+        (menu->parent && menu_is_toolbar(menu->parent->name)))
     {
         DoMethod(Tlb, MUIM_VimToolbar_DisableButton, (IPTR) menu,
             (IPTR) msg->Grey);
@@ -3054,7 +3040,7 @@ METHOD(VimMenu, Grey, ID, Grey)
 
     Object *m = (Object *) menu->mui_obj;
 
-    if(unlikely(!m))
+    if(!m)
     {
         return FALSE;
     }
@@ -3082,7 +3068,7 @@ METHOD(VimMenu, Grey, ID, Grey)
 METHOD(VimMenu, RemoveMenu, ID)
 {
     // ID:s must be valid vim menu pointers
-    if(unlikely(!msg || !msg->ID))
+    if(!msg || !msg->ID)
     {
         return FALSE;
     }
@@ -3090,7 +3076,7 @@ METHOD(VimMenu, RemoveMenu, ID)
     vimmenu_T *menu = (vimmenu_T *) msg->ID;
     Object *m = (Object *) menu->mui_obj;
 
-    if(unlikely(!m))
+    if(!m)
     {
         return FALSE;
     }
@@ -3134,7 +3120,7 @@ METHOD(VimMenu, AddSpacer, ParentID, ID)
     // All spacers have parents (they can't be top level menus)
     Object *m = (Object *) ((vimmenu_T *) msg->ParentID)->mui_obj;
 
-    if(unlikely(!m))
+    if(!m)
     {
         return (IPTR) NULL;
     }
@@ -3144,7 +3130,7 @@ METHOD(VimMenu, AddSpacer, ParentID, ID)
         (IPTR) MUIA_Menuitem_Title, (IPTR) NM_BARLABEL,
         TAG_END);
 
-    if(unlikely(!i))
+    if(!i)
     {
         emsg(_(e_out_of_memory));
         return (IPTR) NULL;
@@ -3169,7 +3155,7 @@ METHOD(VimMenu, AddMenu, ParentID, ID, Label)
     Object *m = msg->ParentID ?
         (Object *) ((vimmenu_T *) msg->ParentID)->mui_obj : me;
 
-    if(unlikely(!m))
+    if(!m)
     {
         // Parent not found.
         return (IPTR) NULL;
@@ -3180,7 +3166,7 @@ METHOD(VimMenu, AddMenu, ParentID, ID, Label)
         (IPTR) MUIA_Menu_Title, (IPTR) msg->Label,
         (IPTR) MUIA_UserData, (IPTR) msg->ID, TAG_END);
 
-    if(unlikely(!i))
+    if(!i)
     {
         emsg(_(e_out_of_memory));
         return (IPTR) NULL;
@@ -3193,13 +3179,13 @@ METHOD(VimMenu, AddMenu, ParentID, ID, Label)
     // Make sure that the AlwaysLast menu really is last.
     if(m == me)
     {
-        if(unlikely(!my->last))
+        if(!my->last)
         {
             my->last = (Object *) DoMethod(me, MUIM_FindUData,
                 (IPTR) MUIV_VimMenu_AddMenu_AlwaysLast);
         }
 
-        if(likely(my->last))
+        if(my->last)
         {
             DoMethod(me, MUIM_Family_Remove, my->last);
             DoMethod(me, MUIM_Family_AddTail, my->last);
@@ -3221,7 +3207,7 @@ METHOD(VimMenu, AddMenuItem, ParentID, ID, Label)
     // Menu items must have a parent menu
     Object *m = (Object *) ((vimmenu_T *) msg->ParentID)->mui_obj;
 
-    if(unlikely(!m))
+    if(!m)
     {
         // Parent not found.
         return (IPTR) NULL;
@@ -3232,7 +3218,7 @@ METHOD(VimMenu, AddMenuItem, ParentID, ID, Label)
         (IPTR) MUIA_Menuitem_Title, (IPTR) msg->Label,
         (IPTR) MUIA_UserData, (IPTR) msg->ID, TAG_END);
 
-    if(unlikely(!i))
+    if(!i)
     {
         emsg(_(e_out_of_memory));
         return (IPTR) NULL;
@@ -3394,7 +3380,7 @@ METHOD0(VimScrollbar, Visible)
 //------------------------------------------------------------------------------
 METHOD(VimScrollbar, Drag, Value)
 {
-    if(unlikely(!my->sb))
+    if(!my->sb)
     {
         return FALSE;
     }
@@ -3413,7 +3399,7 @@ METHOD(VimScrollbar, Show, Show)
 {
     // Vim likes to update scrollbars even though nothing changed. Bail out if
     // nothing changed since the last invocation.
-    if(likely(my->visible == msg->Show || !my->grp))
+    if(my->visible == msg->Show || !my->grp)
     {
         return FALSE;
     }
@@ -3423,7 +3409,7 @@ METHOD(VimScrollbar, Show, Show)
 
     // The bottom scrollbar belongs to the same group as the console. Don't
     // do anything about that one. Just enable / disable the scrollbar.
-    if(unlikely(my->sb->type == SBAR_BOTTOM))
+    if(my->sb->type == SBAR_BOTTOM)
     {
         set(me, MUIA_ShowMe, msg->Show);
         return TRUE;
@@ -3478,7 +3464,7 @@ MUIDSP IPTR VimScrollbarSortNeeded(Object *grp)
         IPTR stop = DoMethod(chl, M_ID(VimScrollbar, Top));
 
         // Ascending order.
-        if(unlikely(top > stop))
+        if(top > stop)
         {
             return TRUE;
         }
@@ -3524,7 +3510,7 @@ MUIDSP void VimScrollbarOrderAll(Object **obj, Object *grp, size_t cnt)
     // Zune frees and allocates their gadget IDs, see VimScrollbarRenumber.
     IPTR *msg = ALLOC_MULT(IPTR, cnt + 2);
 
-    if(unlikely(!msg))
+    if(!msg)
     {
         emsg(_(e_out_of_memory));
         return;
@@ -3555,7 +3541,7 @@ MUIDSP Object **VimScrollbarGroupCopy(Object *grp, size_t cnt)
     // The array must be NULL terminated.
     Object **scs = calloc(cnt + 1, sizeof(scrollbar_T *));
 
-    if(unlikely(!scs))
+    if(!scs)
     {
         emsg(_(e_out_of_memory));
         return NULL;
@@ -3587,7 +3573,7 @@ MUIDSP void VimScrollbarSort(Object *grp)
     // Get number of objects in group.
     size_t cnt = VimScrollbarCount(grp);
 
-    if(unlikely(cnt < 2))
+    if(cnt < 2)
     {
         return;
     }
@@ -3596,7 +3582,7 @@ MUIDSP void VimScrollbarSort(Object *grp)
     Object **scs = VimScrollbarGroupCopy(grp, cnt);
 
     // VimScrollbarGroupCopy() reported it.
-    if(unlikely(!scs))
+    if(!scs)
     {
         return;
     }
@@ -3617,7 +3603,7 @@ MUIDSP void VimScrollbarSort(Object *grp)
             IPTR alfa = DoMethod(scs[end], M_ID(VimScrollbar, Top)), beta =
                 DoMethod(scs[end + 1], M_ID(VimScrollbar, Top));
 
-            if(unlikely(beta < alfa))
+            if(beta < alfa)
             {
                 // Flip non sorted pairs.
                 Object *tmp = scs[end];
@@ -3647,14 +3633,14 @@ METHOD(VimScrollbar, Pos, Top, Height)
 {
     // Vim likes to update scrollbars even though nothing changed. Bail out if
     // nothing changed since the last invocation.
-    if(likely((my->top == msg->Top && my->weight == msg->Height) ||
-        !my->grp || !my->sb))
+    if((my->top == msg->Top && my->weight == msg->Height) ||
+        !my->grp || !my->sb)
     {
         return FALSE;
     }
 
     // The bottom scrollbar needs no weight and no position.
-    if(unlikely(my->sb->type == SBAR_BOTTOM))
+    if(my->sb->type == SBAR_BOTTOM)
     {
         return TRUE;
     }
@@ -3665,7 +3651,7 @@ METHOD(VimScrollbar, Pos, Top, Height)
     DoMethod(my->grp, MUIM_Group_InitChange);
 
     // Test if the scrollbar is properly located.
-    if(unlikely(VimScrollbarSortNeeded(my->grp)))
+    if(VimScrollbarSortNeeded(my->grp))
     {
         // It's not, sort parent group.
         VimScrollbarSort(my->grp);
@@ -3745,7 +3731,7 @@ static void VimScrollbarRenumber(void)
 //------------------------------------------------------------------------------
 METHOD0(VimScrollbar, Install)
 {
-    if(unlikely(!my->sb))
+    if(!my->sb)
     {
         return FALSE;
     }
@@ -3776,7 +3762,7 @@ METHOD0(VimScrollbar, Install)
 //------------------------------------------------------------------------------
 METHOD0(VimScrollbar, Uninstall)
 {
-    if(unlikely(!my->sb || !my->grp))
+    if(!my->sb || !my->grp)
     {
         return FALSE;
     }
@@ -3814,7 +3800,7 @@ MUIDSP IPTR VimScrollbarNew(Class *cls, Object *obj, struct opSet *msg)
     obj = (Object *) DoSuperMethod(cls, obj, OM_NEW, tags, NULL);
 
     // gui_mch_create_scrollbar() reports it.
-    if(unlikely(!obj))
+    if(!obj)
     {
         return (IPTR) NULL;
     }
@@ -3926,7 +3912,7 @@ int gui_mch_get_winpos(int *x, int *y)
     // NULL while the window is closed (iconified).
     get(Win, MUIA_Window_Window, &w);
 
-    if(unlikely(!w))
+    if(!w)
     {
         return FAIL;
     }
@@ -3949,7 +3935,7 @@ void gui_mch_set_winpos(int x, int y)
 //------------------------------------------------------------------------------
 void gui_mch_enable_scrollbar(scrollbar_T *sb, int flag)
 {
-    if(unlikely(!sb || !sb->id))
+    if(!sb || !sb->id)
     {
         return;
     }
@@ -3966,7 +3952,7 @@ void gui_mch_create_scrollbar(scrollbar_T *sb, int orient UNUSED)
     Object *obj = NewObject(VimScrollbarClass->mcc_Class, NULL,
         (IPTR) MUIA_VimScrollbar_Sb, (IPTR) sb, TAG_END);
 
-    if(unlikely(!obj))
+    if(!obj)
     {
         emsg(_(e_out_of_memory));
         return;
@@ -3980,7 +3966,7 @@ void gui_mch_create_scrollbar(scrollbar_T *sb, int orient UNUSED)
 //------------------------------------------------------------------------------
 void gui_mch_set_scrollbar_thumb(scrollbar_T *sb, int val, int size, int max)
 {
-    if(unlikely(!sb->id))
+    if(!sb->id)
     {
         return;
     }
@@ -3996,7 +3982,7 @@ void gui_mch_set_scrollbar_thumb(scrollbar_T *sb, int val, int size, int max)
 void gui_mch_set_scrollbar_pos(scrollbar_T *sb, int x UNUSED, int y,
     int w UNUSED, int h)
 {
-    if(unlikely(!sb->id || !h))
+    if(!sb->id || !h)
     {
         return;
     }
@@ -4107,8 +4093,8 @@ int gui_mch_wait_for_chars(int wtime)
     for(;;)
     {
         // Pass control over to MUI.
-        if(unlikely(DoMethod(App, MUIM_Application_NewInput, &sig) ==
-            (IPTR) MUIV_Application_ReturnID_Quit))
+        if(DoMethod(App, MUIM_Application_NewInput, &sig) ==
+            (IPTR) MUIV_Application_ReturnID_Quit)
         {
             // Quit.
             gui_shell_closed();
@@ -4125,11 +4111,11 @@ int gui_mch_wait_for_chars(int wtime)
 
         // No signals means that MUI wants to be called again right away, only
         // wait when MUI has nothing left to do.
-        if(likely(sig))
+        if(sig)
         {
             sig = Wait(sig | SIGBREAKF_CTRL_C);
 
-            if(unlikely(sig & SIGBREAKF_CTRL_C))
+            if(sig & SIGBREAKF_CTRL_C)
             {
                 getout_preserve_modified(0);
             }
@@ -4298,7 +4284,7 @@ void gui_mch_set_menu_pos(int x UNUSED, int y UNUSED, int w UNUSED,
 #ifdef __amigaos4__
 static int gui_os4_init(void)
 {
-    if(unlikely(!(MUIMasterBase = OpenLibrary("muimaster.library", 19))))
+    if(!(MUIMasterBase = OpenLibrary("muimaster.library", 19)))
     {
         VimMessage("Error", "Failed to open muimaster.library.", "OK");
         return FALSE;
@@ -4307,7 +4293,7 @@ static int gui_os4_init(void)
     IMUIMaster = (struct MUIMasterIFace *)
         GetInterface(MUIMasterBase, "main", 1, NULL);
 
-    if(unlikely(!(CyberGfxBase = OpenLibrary("cybergraphics.library", 40))))
+    if(!(CyberGfxBase = OpenLibrary("cybergraphics.library", 40)))
     {
         VimMessage("Error", "Failed to open cybergraphics.library.", "OK");
         return FALSE;
@@ -4323,7 +4309,7 @@ static int gui_os4_init(void)
 #ifdef __amigaos3__
 static int gui_os3_init(void)
 {
-    if(unlikely(!(MUIMasterBase = OpenLibrary("muimaster.library", 19))))
+    if(!(MUIMasterBase = OpenLibrary("muimaster.library", 19)))
     {
         VimMessage("Error", "Failed to open muimaster.library.", "OK");
         return FAIL;
@@ -4340,13 +4326,13 @@ int gui_mch_init(void)
 {
     Object *Set = NULL, *Abo = NULL;
 #ifdef __amigaos4__
-    if(unlikely(!gui_os4_init()))
+    if(!gui_os4_init())
     {
         getout(1);
     }
 #endif
 #ifdef __amigaos3__
-    if(unlikely(gui_os3_init() != OK))
+    if(gui_os3_init() != OK)
     {
         getout(1);
     }
@@ -4362,7 +4348,7 @@ int gui_mch_init(void)
     VimToolbarClass = MUI_CreateCustomClass(NULL, (ClassID) MUIC_TheBar, NULL,
         sizeof(struct VimToolbarData), (APTR) DISPATCH_GATE(VimToolbar));
 
-    if(unlikely(!VimToolbarClass))
+    if(!VimToolbarClass)
     {
         VimMessage("Error", "MCC_TheBar required", "OK");
         getout(1);
@@ -4379,8 +4365,8 @@ int gui_mch_init(void)
         NULL, sizeof(struct VimScrollbarData), (APTR)
         DISPATCH_GATE(VimScrollbar));
 
-    if(unlikely(!VimConClass || !VimMenuClass || !VimTablineClass ||
-        !VimScrollbarClass))
+    if(!VimConClass || !VimMenuClass || !VimTablineClass ||
+        !VimScrollbarClass)
     {
         VimMessage("Error", _(e_cannot_start_the_GUI), "OK");
         getout(1);
@@ -4517,7 +4503,7 @@ int gui_mch_init(void)
             TAG_END)),
         TAG_END);
 
-    if(unlikely(!App))
+    if(!App)
     {
         VimMessage("Error", _(e_cannot_start_the_GUI), "OK");
         getout(1);
@@ -4530,7 +4516,7 @@ int gui_mch_init(void)
     IPTR opened = FALSE;
     get(Win, MUIA_Window_Open, &opened);
 
-    if(unlikely(!opened))
+    if(!opened)
     {
         VimMessage("Error", _(e_cannot_start_the_GUI), "OK");
         getout(1);
@@ -4561,7 +4547,7 @@ int gui_mch_init(void)
         (IPTR) M_ID(VimCon, IconState), (IPTR) MUIV_TriggerValue);
 
     // MUI specific menu parts
-    if(likely(Abo && Set))
+    if(Abo && Set)
     {
         (void) DoMethod(Abo, MUIM_Notify, (IPTR) MUIA_Menuitem_Trigger,
             (IPTR) MUIV_EveryTime, (IPTR) Con, (IPTR) 1,
@@ -4588,7 +4574,7 @@ int gui_mch_init_check(void)
 {
     BPTR icons = Lock("VIM:icons", ACCESS_READ);
 
-    if(unlikely(!icons))
+    if(!icons)
     {
         VimMessage("Warning", "Invalid VIM assign", "OK");
     }
@@ -4618,7 +4604,7 @@ int gui_mch_init_font(char_u *vim_font_name UNUSED, int fontset UNUSED)
 //------------------------------------------------------------------------------
 void gui_mch_exit(int rc UNUSED)
 {
-    if(likely(App))
+    if(App)
     {
         // Save icon pointer
         IPTR icon = 0;
@@ -4630,19 +4616,19 @@ void gui_mch_exit(int rc UNUSED)
         MUI_DisposeObject(App);
 
         // Free icon resources, MUI won't do this
-        if(likely(icon))
+        if(icon)
         {
             FreeDiskObject((struct DiskObject *) icon);
         }
     }
 
     // MUI doesn't dispose context menus, and Registers don't own their titles.
-    if(likely(Tbm))
+    if(Tbm)
     {
         MUI_DisposeObject(Tbm);
     }
 
-    if(likely(Pop))
+    if(Pop)
     {
         MUI_DisposeObject(Pop);
     }
@@ -4660,46 +4646,46 @@ void gui_mch_exit(int rc UNUSED)
     gui_mui_tabline_free(Tab.titles);
 
     // Destroy custom classes. Must check for NULL.
-    if(likely(VimMenuClass))
+    if(VimMenuClass)
     {
         MUI_DeleteCustomClass(VimMenuClass);
     }
 
-    if(likely(VimTablineClass))
+    if(VimTablineClass)
     {
         MUI_DeleteCustomClass(VimTablineClass);
     }
 
-    if(likely(VimConClass))
+    if(VimConClass)
     {
         MUI_DeleteCustomClass(VimConClass);
     }
 
-    if(likely(VimToolbarClass))
+    if(VimToolbarClass)
     {
         MUI_DeleteCustomClass(VimToolbarClass);
     }
 
-    if(likely(VimScrollbarClass))
+    if(VimScrollbarClass)
     {
         MUI_DeleteCustomClass(VimScrollbarClass);
     }
 
 #ifdef __amigaos4__
-    if(likely(IMUIMaster))
+    if(IMUIMaster)
     {
         DropInterface((struct Interface *) IMUIMaster);
         CloseLibrary((struct Library *) MUIMasterBase);
     }
 
-    if(likely(ICyberGfx))
+    if(ICyberGfx)
     {
         DropInterface((struct Interface *) ICyberGfx);
         CloseLibrary((struct Library *) CyberGfxBase);
     }
 #endif
 #ifdef __amigaos3__
-    if(likely(MUIMasterBase))
+    if(MUIMasterBase)
     {
         CloseLibrary(MUIMasterBase);
         MUIMasterBase = NULL;
@@ -4787,7 +4773,7 @@ static void gui_mui_popup_add(vimmenu_T *menu)
     }
 
     // Vim has one for each mode, no more.
-    if(unlikely(i == MENU_MODES))
+    if(i == MENU_MODES)
     {
         internal_error("gui_mui_popup_add()");
         return;
@@ -4802,7 +4788,7 @@ static void gui_mui_popup_add(vimmenu_T *menu)
             TAG_END)),
         TAG_END);
 
-    if(unlikely(!s))
+    if(!s)
     {
         emsg(_(e_out_of_memory));
         return;
@@ -4867,19 +4853,19 @@ static void gui_mui_popup_enable(void)
 //------------------------------------------------------------------------------
 void gui_mch_add_menu(vimmenu_T *menu, int index UNUSED)
 {
-    if(unlikely(menu_is_toolbar(menu->name)))
+    if(menu_is_toolbar(menu->name))
     {
         return;
     }
 
     // A popup menu gets a Menustrip of its own, its submenus go in it.
-    if(unlikely(!menu->parent && menu_is_popup(menu->name)))
+    if(!menu->parent && menu_is_popup(menu->name))
     {
         gui_mui_popup_add(menu);
         return;
     }
 
-    if(likely(!gui_mui_in_popup(menu)))
+    if(!gui_mui_in_popup(menu))
     {
         gui_mui_menu_change(TRUE);
     }
@@ -4898,27 +4884,27 @@ void gui_mch_add_menu_item(vimmenu_T *menu, int index UNUSED)
     vimmenu_T *p = menu->parent;
 
     // Menu items must have parents
-    if(unlikely(!p))
+    if(!p)
     {
         internal_error("gui_mch_add_menu_item()");
         return;
     }
 
     // Menu items can be proper menu items or toolbar buttons
-    if(unlikely(menu_is_toolbar(p->name) && !menu_is_separator(menu->name)))
+    if(menu_is_toolbar(p->name) && !menu_is_separator(menu->name))
     {
         (void) DoMethod(Tlb, M_ID(VimToolbar, AddButton), (IPTR) menu,
             (IPTR) menu->iconidx);
         return;
     }
 
-    if(likely(!gui_mui_in_popup(menu)))
+    if(!gui_mui_in_popup(menu))
     {
         gui_mui_menu_change(TRUE);
     }
 
     // A menu spacer?
-    if(unlikely(menu_is_separator(menu->name)))
+    if(menu_is_separator(menu->name))
     {
         (void) DoMethod(Mnu, M_ID(VimMenu, AddSpacer), (IPTR) menu->parent,
             (IPTR) menu);
@@ -4943,7 +4929,7 @@ void gui_mch_show_toolbar(int showit)
 //------------------------------------------------------------------------------
 void gui_mch_destroy_menu(vimmenu_T *menu)
 {
-    if(likely(!gui_mui_in_popup(menu)))
+    if(!gui_mui_in_popup(menu))
     {
         gui_mui_menu_change(TRUE);
     }
@@ -5066,8 +5052,8 @@ void clip_mch_set_selection(Clipboard_T *cbd UNUSED)
 //------------------------------------------------------------------------------
 void gui_mch_destroy_scrollbar(scrollbar_T *sb)
 {
-    if(unlikely(!sb || !sb->id || !DoMethod(sb->id, M_ID(VimScrollbar,
-        Uninstall))))
+    if(!sb || !sb->id || !DoMethod(sb->id, M_ID(VimScrollbar,
+        Uninstall)))
     {
         return;
     }
@@ -5098,7 +5084,7 @@ static char_u *gui_mui_browse_pattern(char_u *filter)
     // A character becomes at most two, plus "()" and the NUL.
     char_u *pat = alloc(STRLEN(p) * 2 + 3);
 
-    if(unlikely(!pat))
+    if(!pat)
     {
         return NULL;
     }
@@ -5218,7 +5204,7 @@ static Object *gui_mui_findrepl_button(char *label)
 {
     char_u *lbl = vim_strsave((char_u *) label);
 
-    if(unlikely(!lbl))
+    if(!lbl)
     {
         return NULL;
     }
@@ -5236,7 +5222,7 @@ static Object *gui_mui_findrepl_button(char *label)
     Object *btn = MUI_MakeObject(MUIO_Button, (IPTR) lbl);
     vim_free(lbl);
 
-    if(likely(btn))
+    if(btn)
     {
         set(btn, MUIA_CycleChain, TRUE);
     }
@@ -5345,7 +5331,7 @@ static int gui_mui_findrepl_create(int repl)
             TAG_END),
         TAG_END);
 
-    if(unlikely(!win))
+    if(!win)
     {
         // The objects are gone, don't leave pointers to them.
         Frd[repl].what = Frd[repl].with = Frd[repl].wword = Frd[repl].mcase =
@@ -5410,7 +5396,7 @@ static void gui_mui_findrepl_open(char_u *arg, int repl)
 {
     int fresh = !Frd[repl].win;
 
-    if(unlikely(fresh && !gui_mui_findrepl_create(repl)))
+    if(fresh && !gui_mui_findrepl_create(repl))
     {
         return;
     }
@@ -5454,7 +5440,7 @@ static void gui_mui_findrepl_do(int type)
 {
     int repl = type != FRD_FINDNEXT;
 
-    if(unlikely(!Frd[repl].win))
+    if(!Frd[repl].win)
     {
         return;
     }
@@ -5472,7 +5458,7 @@ static void gui_mui_findrepl_do(int type)
         get(Frd[repl].with, MUIA_String_Contents, &with);
     }
 
-    if(likely(what))
+    if(what)
     {
         gui_do_findrepl(type | (wword ? FRD_WHOLE_WORD : 0) |
             (mcase ? FRD_MATCH_CASE : 0), (char_u *) what, (char_u *) with,
@@ -5530,7 +5516,7 @@ static Object *gui_mui_tabline_reg(char **titles, int count, int active)
     // The titles, an empty page for each title and then the active page.
     struct TagItem *tags = ALLOC_MULT(struct TagItem, count + 3);
 
-    if(unlikely(!tags))
+    if(!tags)
     {
         return NULL;
     }
@@ -5697,7 +5683,7 @@ static void gui_mui_tabline_update(void)
 
     char **titles = ALLOC_CLEAR_MULT(char *, n + 1);
 
-    if(unlikely(!titles))
+    if(!titles)
     {
         return;
     }
@@ -5716,7 +5702,7 @@ static void gui_mui_tabline_update(void)
         titles[i] = gui_mui_tabline_title(tp, rpp, width / n -
             MUIVIM_TAB_PAD);
 
-        if(unlikely(!titles[i]))
+        if(!titles[i])
         {
             gui_mui_tabline_free(titles);
             return;
@@ -5736,7 +5722,7 @@ static void gui_mui_tabline_update(void)
 
     Object *reg = gui_mui_tabline_reg(titles, n, cur - first);
 
-    if(unlikely(!reg))
+    if(!reg)
     {
         gui_mui_tabline_free(titles);
         return;
@@ -5783,7 +5769,7 @@ int gui_mch_showing_tabline(void)
 {
     IPTR shown = FALSE;
 
-    if(likely(Tbg))
+    if(Tbg)
     {
         get(Tbg, MUIA_ShowMe, &shown);
     }
