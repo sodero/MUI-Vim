@@ -225,6 +225,7 @@ CLASS_DEF(VimCon)
     int block, state, blink, xdelta, ydelta, xd1, yd1, xd2, yd2, width,
         height, left, right, top, bottom, fresh, xgrew, ygrew, findrepl,
         tabsel, tabmenu;
+    IPTR drawflags;
     struct BitMap *bm;
     struct RastPort rp;
     struct MUI_EventHandlerNode event;
@@ -1453,24 +1454,13 @@ METHOD(VimCon, SetFgColor, Color)
 {
 #ifdef MUIVIM_FEAT_PENS
     SetAPen(&my->rp, VimConPen(my, msg->Color));
-    return TRUE;
 #else
-    static struct TagItem tags[] =
-    {
-        { .ti_Tag = RPTAG_FgColor, .ti_Data = 0},
-        { .ti_Tag = TAG_END, .ti_Data = 0 }
-    };
-#ifndef __AROS__
-    // For some reason this shortcut doesn't work on Aros.
-    if(likely((msg->Color|ALPHA_MASK) == tags[0].ti_Data))
-    {
-        return FALSE;
-    }
+    // Always set it, the RastPort may have changed since the last call: on
+    // AROS FillPixelArray() leaves the fill color as the foreground, and
+    // MUIM_Setup gives a new RastPort.
+    SetRPAttrs(&my->rp, RPTAG_FgColor, msg->Color|ALPHA_MASK, TAG_DONE);
 #endif
-    tags[0].ti_Data = msg->Color|ALPHA_MASK;
-    SetRPAttrsA(&my->rp, tags);
     return TRUE;
-#endif
 }
 
 //------------------------------------------------------------------------------
@@ -1482,24 +1472,11 @@ METHOD(VimCon, SetBgColor, Color)
 {
 #ifdef MUIVIM_FEAT_PENS
     SetBPen(&my->rp, VimConPen(my, msg->Color));
-    return TRUE;
 #else
-    static struct TagItem tags[] =
-    {
-        { .ti_Tag = RPTAG_BgColor, .ti_Data = 0},
-        { .ti_Tag = TAG_END, .ti_Data = 0 }
-    };
-#ifndef __AROS__
-    // For some reason this shortcut doesn't work on Aros.
-    if(unlikely((msg->Color|ALPHA_MASK) == tags[0].ti_Data))
-    {
-        return FALSE;
-    }
+    // Always set it, see VimConSetFgColor.
+    SetRPAttrs(&my->rp, RPTAG_BgColor, msg->Color|ALPHA_MASK, TAG_DONE);
 #endif
-    tags[0].ti_Data = msg->Color|ALPHA_MASK;
-    SetRPAttrsA(&my->rp, tags);
     return TRUE;
-#endif
 }
 
 //------------------------------------------------------------------------------
@@ -1519,12 +1496,10 @@ METHOD(VimCon, DrawString, Row, Col, Str, Len, Flags)
         return FALSE;
     }
 
-    static IPTR flags;
-
-    if(unlikely(flags != msg->Flags))
+    // Style and draw mode only change with the flags.
+    if(unlikely(my->drawflags != msg->Flags))
     {
-        // Store until next invocation.
-        flags = msg->Flags;
+        my->drawflags = msg->Flags;
 
         IPTR style = FS_NORMAL;
 
@@ -1669,6 +1644,10 @@ MUIDSP IPTR VimConSetupBitmap(Class *cls, Object *obj)
         RPTAG_PenMode, FALSE,
         RPTAG_FgColor, 0, RPTAG_BgColor, 0, TAG_DONE);
     SetFont(&my->rp, _font(obj));
+
+    // Matches no flags, so the next VimConDrawString sets style and draw mode
+    // in the new RastPort.
+    my->drawflags = ~(IPTR) 0;
 
     // Make room for smearing, no overlap allowed
     my->rp.TxSpacing = my->rp.Font->tf_BoldSmear;
