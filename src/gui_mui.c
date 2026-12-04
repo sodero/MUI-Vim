@@ -253,7 +253,7 @@ CLASS_DEF(VimCon)
     int cursor[3];
     int block, state, blink, xdelta, ydelta, xd1, yd1, xd2, yd2, width,
         height, left, right, top, bottom, fresh, xgrew, ygrew, findrepl,
-        tabsel, tabmenu;
+        tabsel, tabmenu, tabmenunr;
     IPTR drawflags;
     struct BitMap *bm;
     struct RastPort rp;
@@ -1608,7 +1608,7 @@ MUIDSP IPTR VimConNew(Class *cls, Object *obj, struct opSet *msg)
     my->blink = my->width =
     my->height = my->left = my->right =
     my->top = my->bottom = my->fresh = my->findrepl = 0;
-    my->tabsel = my->tabmenu = 0;
+    my->tabsel = my->tabmenu = my->tabmenunr = 0;
 #ifdef MUIVIM_FEAT_PENS
     my->cm = NULL;
     my->pens = 0;
@@ -2338,13 +2338,16 @@ METHOD0(VimCon, TabSel)
 //                 when GetState is called after the MUI message loop
 // Input:          Item - Menuitem, TABLINE_MENU_CLOSE, TABLINE_MENU_NEW or
 //                        TABLINE_MENU_OPEN in MUIA_UserData
+//                 Nr - Tab page the menu was opened on, 1 for the first one,
+//                      0 for the current one
 // Return:         TRUE
 //------------------------------------------------------------------------------
-METHOD(VimCon, TabMenu, Item)
+METHOD(VimCon, TabMenu, Item, Nr)
 {
     IPTR event = 0;
     get((Object *) msg->Item, MUIA_UserData, &event);
     my->tabmenu = (int) event;
+    my->tabmenunr = (int) msg->Nr;
     return TRUE;
 }
 
@@ -2451,7 +2454,7 @@ METHOD0(VimCon, GetState)
     {
         int event = my->tabmenu;
         my->tabmenu = 0;
-        send_tabline_menu_event(0, event);
+        send_tabline_menu_event(my->tabmenunr, event);
         my->state |= MUIV_VimCon_State_Yield;
     }
 
@@ -3272,6 +3275,82 @@ DISPATCH(VimMenu)
         // Fallthrough
         //----------------------------------------------------------------------
         default: return DoSuperMethodA(cls, obj, msg);
+    }
+}
+DISPATCH_END
+
+//------------------------------------------------------------------------------
+// VimTabline - MUI custom class for the tab pages line, the group with the
+//              Register.  Its context menu acts on the tab it was opened on.
+//------------------------------------------------------------------------------
+CLASS_DEF(VimTabline)
+{
+    int nr; // Tab page the menu was opened on, 1 for the first, 0 for none
+};
+
+//------------------------------------------------------------------------------
+// VimTablineContextMenuBuild - Overloading MUIM_ContextMenuBuild, the right
+//                              mouse button was pressed over the tab pages
+//                              line, remember on which tab
+// Input:                       See MUI docs
+// Return:                      See MUI docs
+//------------------------------------------------------------------------------
+MUIDSP IPTR VimTablineContextMenuBuild(Class *cls, Object *obj,
+    struct MUIP_ContextMenuBuild *msg)
+{
+    struct VimTablineData *my = INST_DATA(cls,obj);
+    Object *reg = Tab.reg;
+    my->nr = 0;
+
+    // The Register doesn't tell where its tabs are.  Zune gives them equal
+    // shares of its width, assume that MUI does too.
+    if(Tab.titles && reg && _width(reg) > 0 &&
+        msg->mx >= _left(reg) && msg->mx <= _right(reg) &&
+        msg->my >= _top(reg) && msg->my <= _bottom(reg))
+    {
+        my->nr = Tab.first + (int) ((msg->mx - _left(reg)) * Tab.count /
+            _width(reg)) + 1;
+    }
+
+    return DoSuperMethodA(cls, obj, (Msg) msg);
+}
+
+//------------------------------------------------------------------------------
+// VimTablineContextMenuChoice - Overloading MUIM_ContextMenuChoice, an item in
+//                               the tab pages line menu was chosen
+// Input:                        See MUI docs
+// Return:                       TRUE
+//------------------------------------------------------------------------------
+MUIDSP IPTR VimTablineContextMenuChoice(Class *cls, Object *obj,
+    struct MUIP_ContextMenuChoice *msg)
+{
+    struct VimTablineData *my = INST_DATA(cls,obj);
+    return DoMethod(Con, M_ID(VimCon, TabMenu), (IPTR) msg->item,
+        (IPTR) my->nr);
+}
+
+//------------------------------------------------------------------------------
+// VimTablineDispatch - MUI custom class dispatcher
+// Input:               See dispatched method
+// Return:              See dispatched method
+//------------------------------------------------------------------------------
+DISPATCH(VimTabline)
+{
+    DISPATCH_HEAD;
+    switch(msg->MethodID)
+    {
+        //----------------------------------------------------------------------
+        // MUI
+        //----------------------------------------------------------------------
+        case MUIM_ContextMenuBuild: return VimTablineContextMenuBuild(cls, obj,
+            (struct MUIP_ContextMenuBuild *) msg);
+        case MUIM_ContextMenuChoice: return VimTablineContextMenuChoice(cls,
+            obj, (struct MUIP_ContextMenuChoice *) msg);
+        //----------------------------------------------------------------------
+        // Fallthrough
+        //----------------------------------------------------------------------
+        default:
+            return DoSuperMethodA(cls, obj, msg);
     }
 }
 DISPATCH_END
@@ -4214,7 +4293,7 @@ int gui_mch_init(void)
     gui.back_pixel = gui.def_back_pixel = 0xffffff;
 
     static const CONST_STRPTR classes[] = {"TheBar.mcc", NULL};
-    VimToolbarClass = VimConClass = VimMenuClass = NULL;
+    VimToolbarClass = VimConClass = VimMenuClass = VimTablineClass = NULL;
 
     // Create custom classes
     VimToolbarClass = MUI_CreateCustomClass(NULL, (ClassID) MUIC_TheBar, NULL,
@@ -4230,15 +4309,18 @@ int gui_mch_init(void)
         sizeof(struct VimConData), (APTR) DISPATCH_GATE(VimCon));
     VimMenuClass = MUI_CreateCustomClass(NULL, (ClassID) MUIC_Menustrip, NULL,
          sizeof(struct VimMenuData), (APTR) DISPATCH_GATE(VimMenu));
+    VimTablineClass = MUI_CreateCustomClass(NULL, (ClassID) MUIC_Group, NULL,
+        sizeof(struct VimTablineData), (APTR) DISPATCH_GATE(VimTabline));
 
 #ifndef __AROS__
     VimScrollbarClass = MUI_CreateCustomClass(NULL, (ClassID) MUIC_Scrollbar,
         NULL, sizeof(struct VimScrollbarData), (APTR)
         DISPATCH_GATE(VimScrollbar));
 
-    if(unlikely(!VimConClass || !VimMenuClass || !VimScrollbarClass))
+    if(unlikely(!VimConClass || !VimMenuClass || !VimTablineClass ||
+        !VimScrollbarClass))
 #else
-    if(unlikely(!VimConClass || !VimMenuClass))
+    if(unlikely(!VimConClass || !VimMenuClass || !VimTablineClass))
 #endif
     {
         VimMessage("Error", _(e_cannot_start_the_GUI), "OK");
@@ -4343,7 +4425,7 @@ int gui_mch_init(void)
                     TAG_END)),
                 // The tab pages line, only as high as it must be.
                 (IPTR) MUIA_Group_Child, (IPTR) (Tbg =
-                    MUI_NewObject(MUIC_Group,
+                    NewObject(VimTablineClass->mcc_Class, NULL,
                     (IPTR) MUIA_ShowMe, (IPTR) FALSE,
                     (IPTR) MUIA_VertWeight, (IPTR) 0,
                     (IPTR) (Tbm ? MUIA_ContextMenu : TAG_IGNORE), (IPTR) Tbm,
@@ -4522,6 +4604,11 @@ void gui_mch_exit(int rc UNUSED)
     if(likely(VimMenuClass))
     {
         MUI_DeleteCustomClass(VimMenuClass);
+    }
+
+    if(likely(VimTablineClass))
+    {
+        MUI_DeleteCustomClass(VimTablineClass);
     }
 
     if(likely(VimConClass))
