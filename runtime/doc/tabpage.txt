@@ -1,4 +1,4 @@
-*tabpage.txt*	For Vim version 9.2.  Last change: 2026 May 04
+*tabpage.txt*	For Vim version 9.2.  Last change: 2026 Dec 04
 
 
 		  VIM REFERENCE MANUAL	  by Bram Moolenaar
@@ -316,6 +316,9 @@ The entries are:
 			to the left of the mouse pointer.
 	Open Tab...	Like "New Tab" and additionally use a file selector to
 			select a file to edit.
+
+In the MUI GUI the menu always acts on the current tab page, and "New Tab"
+and "Open Tab..." put the new tab page after the last one.
 
 Diff mode works per tab page.  You can see the diffs between several files
 within one tab page.  Other tab pages can show differences between other
