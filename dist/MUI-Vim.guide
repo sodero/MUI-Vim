@@ -69,6 +69,7 @@ Hollywood syntax highlighting.
 - GUI: Text colours and styles after iconify fixed (AROS)
 - GUI: Iconify from Vim (Ctrl-Z, :suspend) on AmigaOS4
 - CLI: Keys and window size reports fixed in GUI builds started in a Shell
+- Relative :import paths fixed (indenting of Vim scripts and more)
 - Installer: InstallerLG on all platforms
 
 @{B}2026-12-01@{UB}
