@@ -28,10 +28,9 @@
 #include <proto/muimaster.h>
 #include <proto/icon.h>
 #include <proto/iffparse.h>
-#ifdef __amigaos3__
-// The AmigaOS 3 NDK has no devices/rawkeycodes.h; these are the standard
-// PC keyboard / NewMouse raw key codes used by all MUI platforms.  NDK 3.2
-// defines some of them in libraries/keymap.h, include it before the #ifndefs.
+#if __has_include(<devices/rawkeycodes.h>)
+# include <devices/rawkeycodes.h>
+#else
 # include <libraries/keymap.h>
 # ifndef RAWKEY_DELETE
 #  define RAWKEY_DELETE     0x46
@@ -80,8 +79,6 @@
 # define RAWKEY_NM_WHEEL_DOWN   0x7B
 # define RAWKEY_NM_WHEEL_LEFT   0x7C
 # define RAWKEY_NM_WHEEL_RIGHT  0x7D
-#else
-# include <devices/rawkeycodes.h>
 #endif
 #include <clib/alib_protos.h>
 #include <libraries/gadtools.h>
