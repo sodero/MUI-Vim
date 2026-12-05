@@ -144,21 +144,16 @@ struct CyberGfxIFace *ICyberGfx = NULL;
 # define DISPATCH(C) static IPTR C ## Dispatch (DISPATCH_ARGS)
 # define DISPATCH_END
 #endif
-#ifdef __GNUC__
-# define MUIDSP static inline __attribute__((always_inline))
-#else
-# define MUIDSP static inline
-#endif
 
 //------------------------------------------------------------------------------
 // MUI Class method definition
 //------------------------------------------------------------------------------
 #define METHOD(C, F, ...) struct MUIP_ ## C ## _ ## F { STACKED IPTR MethodID, \
 __VA_ARGS__;}; enum { MUIM_ ## C ## _ ## F = TAG_USER + __LINE__ }; \
-MUIDSP IPTR C ## F(Object *me UNUSED, struct MUIP_ ## C ## _ ## F *msg, \
+static IPTR C ## F(Object *me UNUSED, struct MUIP_ ## C ## _ ## F *msg, \
 struct C ## Data *my UNUSED)
 #define METHOD0(C, F, ...) enum { MUIM_ ## C ## _ ## F = TAG_USER + __LINE__ };\
-MUIDSP IPTR C ## F(Object *me UNUSED, struct C ## Data *my UNUSED)
+static IPTR C ## F(Object *me UNUSED, struct C ## Data *my UNUSED)
 
 //------------------------------------------------------------------------------
 // MUI Class method dispatch
@@ -1184,7 +1179,7 @@ METHOD(VimCon, SetTimeout, Timeout)
 //               y2 - Bottom
 // Return:       -
 //------------------------------------------------------------------------------
-MUIDSP void VimConDirty(struct VimConData *my, int x1, int y1, int x2, int y2)
+static void VimConDirty(struct VimConData *my, int x1, int y1, int x2, int y2)
 {
     // Grow dirty region if it doesn't cover the new one. Check bounds.
     if(x1 < my->xd1)
@@ -1241,7 +1236,7 @@ MUIDSP void VimConDirty(struct VimConData *my, int x1, int y1, int x2, int y2)
 // Input:        -
 // Return:       -
 //------------------------------------------------------------------------------
-MUIDSP void VimConClean(struct VimConData *my)
+static void VimConClean(struct VimConData *my)
 {
     // Start with a 'negative' size
     my->xd1 = my->yd1 = INT_MAX;
@@ -1561,7 +1556,7 @@ METHOD(VimCon, DrawString, Row, Col, Str, Len, Flags)
 // Input:      See BOOPSI docs
 // Return:     See BOOPSI docs
 //------------------------------------------------------------------------------
-MUIDSP IPTR VimConNew(Class *cls, Object *obj, struct opSet *msg)
+static IPTR VimConNew(Class *cls, Object *obj, struct opSet *msg)
 {
     struct TagItem tags[] =
     {
@@ -1623,7 +1618,7 @@ MUIDSP IPTR VimConNew(Class *cls, Object *obj, struct opSet *msg)
 // Input:              -
 // Return:             TRUE on success, FALSE otherwise
 //------------------------------------------------------------------------------
-MUIDSP IPTR VimConSetupBitmap(Class *cls, Object *obj)
+static IPTR VimConSetupBitmap(Class *cls, Object *obj)
 {
     // The screen the window opens on, which isn't necessarily the default
     // public screen.  The pens are from there too.
@@ -1688,7 +1683,7 @@ MUIDSP IPTR VimConSetupBitmap(Class *cls, Object *obj)
 // Input:        See MUI docs
 // Return:       See MUI docs
 //------------------------------------------------------------------------------
-MUIDSP IPTR VimConSetup(Class *cls, Object *obj, struct MUI_RenderInfo *msg)
+static IPTR VimConSetup(Class *cls, Object *obj, struct MUI_RenderInfo *msg)
 {
     // Setup parent class, if this fails the window doesn't open and
     // gui_mch_init() reports it.
@@ -1735,7 +1730,7 @@ MUIDSP IPTR VimConSetup(Class *cls, Object *obj, struct MUI_RenderInfo *msg)
 // Input:          See MUI docs
 // Return:         See MUI docs
 //------------------------------------------------------------------------------
-MUIDSP IPTR VimConCleanup(Class *cls, Object *obj, Msg msg)
+static IPTR VimConCleanup(Class *cls, Object *obj, Msg msg)
 {
     struct VimConData *my = INST_DATA(cls,obj);
 
@@ -1835,7 +1830,7 @@ static int VimConMouseOutside(struct VimConData *my, struct IntuiMessage *im)
 // Input:                   IDCMP MOUSEMOVE event messaage
 // Return:                  Vim mouse scroll event
 //------------------------------------------------------------------------------
-MUIDSP int VimConMouseScrollEvent(Class *cls, Object *obj,
+static int VimConMouseScrollEvent(Class *cls, Object *obj,
     struct MUIP_HandleEvent *msg)
 {
     struct VimConData *my = INST_DATA(cls,obj);
@@ -1852,7 +1847,7 @@ MUIDSP int VimConMouseScrollEvent(Class *cls, Object *obj,
 // Input:            IDCMP MOUSEMOVE or INTUITICKS
 // Return:           TRUE
 //------------------------------------------------------------------------------
-MUIDSP int VimConMouseMove(Class *cls, Object *obj,
+static int VimConMouseMove(Class *cls, Object *obj,
     struct MUIP_HandleEvent *msg)
 {
     struct VimConData *my = INST_DATA(cls,obj);
@@ -1915,7 +1910,7 @@ static int VimConMouseRepeated(ULONG s, ULONG us, ULONG s0, ULONG us0)
 // Input:                    IDCMP MOUSEBUTTON event messaage
 // Return:                   TRUE if handled, FALSE otherwise.
 //------------------------------------------------------------------------------
-MUIDSP int VimConMouseHandleButton(Class *cls, Object *obj,
+static int VimConMouseHandleButton(Class *cls, Object *obj,
     struct MUIP_HandleEvent *msg)
 {
     // The button last pressed, and when each button was last pressed.
@@ -1977,7 +1972,7 @@ MUIDSP int VimConMouseHandleButton(Class *cls, Object *obj,
 // Input:            Instance data, IDCMP RAW event message
 // Return:           TRUE
 //------------------------------------------------------------------------------
-MUIDSP int VimConHandleRaw(struct VimConData *my, struct MUIP_HandleEvent *msg)
+static int VimConHandleRaw(struct VimConData *my, struct MUIP_HandleEvent *msg)
 {
     static TEXT b[4];
     static char_u s[6];
@@ -2097,7 +2092,7 @@ MUIDSP int VimConHandleRaw(struct VimConData *my, struct MUIP_HandleEvent *msg)
 // Input:              IDCMP event
 // Return:             See MUI docs
 //------------------------------------------------------------------------------
-MUIDSP IPTR VimConHandleEvent(Class *cls, Object *obj,
+static IPTR VimConHandleEvent(Class *cls, Object *obj,
     struct MUIP_HandleEvent *msg)
 {
     struct VimConData *my = INST_DATA(cls,obj);
@@ -2151,7 +2146,7 @@ MUIDSP IPTR VimConHandleEvent(Class *cls, Object *obj,
 // Input:         See MUI docs
 // Return:        See MUI docs
 //------------------------------------------------------------------------------
-MUIDSP IPTR VimConMinMax(Class *cls, Object *obj, struct MUIP_AskMinMax *msg)
+static IPTR VimConMinMax(Class *cls, Object *obj, struct MUIP_AskMinMax *msg)
 {
     IPTR r = (IPTR) DoSuperMethodA(cls, obj, (Msg) msg);
     struct VimConData *my = INST_DATA(cls,obj);
@@ -2183,7 +2178,7 @@ MUIDSP IPTR VimConMinMax(Class *cls, Object *obj, struct MUIP_AskMinMax *msg)
 // Input:       See MUI docs
 // Return:      See MUI docs
 //------------------------------------------------------------------------------
-MUIDSP IPTR VimConDraw(Class *cls, Object *obj, struct MUIP_Draw *msg)
+static IPTR VimConDraw(Class *cls, Object *obj, struct MUIP_Draw *msg)
 {
     IPTR r = (IPTR) DoSuperMethodA(cls, obj, (Msg) msg);
     struct VimConData *my = INST_DATA(cls,obj);
@@ -2343,7 +2338,7 @@ METHOD(VimCon, TabMenu, Item, Nr)
 // Input:                   See MUI docs
 // Return:                  The popup menu of the current mode, NULL for none
 //------------------------------------------------------------------------------
-MUIDSP IPTR VimConContextMenuBuild(Class *cls UNUSED, Object *obj UNUSED,
+static IPTR VimConContextMenuBuild(Class *cls UNUSED, Object *obj UNUSED,
     struct MUIP_ContextMenuBuild *msg UNUSED)
 {
     return (IPTR) gui_mui_popup_strip();
@@ -2355,7 +2350,7 @@ MUIDSP IPTR VimConContextMenuBuild(Class *cls UNUSED, Object *obj UNUSED,
 // Input:                    See MUI docs
 // Return:                   TRUE if Vim got the menu, FALSE otherwise
 //------------------------------------------------------------------------------
-MUIDSP IPTR VimConContextMenuChoice(Class *cls UNUSED, Object *obj,
+static IPTR VimConContextMenuChoice(Class *cls UNUSED, Object *obj,
     struct MUIP_ContextMenuChoice *msg)
 {
     // The items have their Vim menu as user data, as in the window's menus.
@@ -2473,7 +2468,7 @@ METHOD0(VimCon, GetState)
 // Input:       See MUI docs
 // Return:      See MUI docs
 //------------------------------------------------------------------------------
-MUIDSP IPTR VimConShow(Class *cls, Object *obj, Msg msg)
+static IPTR VimConShow(Class *cls, Object *obj, Msg msg)
 {
     // Let Vim know the console size.
     struct VimConData *my = INST_DATA(cls,obj);
@@ -2895,7 +2890,7 @@ static void VimMessage(const char *title, const char *msg, const char *fmt)
 // Input:          See BOOPSI docs
 // Return:         See BOOPSI docs
 //------------------------------------------------------------------------------
-MUIDSP IPTR VimToolbarNew(Class *cls, Object *obj, struct opSet *msg)
+static IPTR VimToolbarNew(Class *cls, Object *obj, struct opSet *msg)
 {
     // The IDs are Vim's built-in icon indexes (toolbar_names[] in menu.c),
     // AddButton matches the menu item's iconidx against them.
@@ -3281,7 +3276,7 @@ CLASS_DEF(VimTabline)
 // Input:                       See MUI docs
 // Return:                      See MUI docs
 //------------------------------------------------------------------------------
-MUIDSP IPTR VimTablineContextMenuBuild(Class *cls, Object *obj,
+static IPTR VimTablineContextMenuBuild(Class *cls, Object *obj,
     struct MUIP_ContextMenuBuild *msg)
 {
     struct VimTablineData *my = INST_DATA(cls,obj);
@@ -3307,7 +3302,7 @@ MUIDSP IPTR VimTablineContextMenuBuild(Class *cls, Object *obj,
 // Input:                        See MUI docs
 // Return:                       TRUE
 //------------------------------------------------------------------------------
-MUIDSP IPTR VimTablineContextMenuChoice(Class *cls, Object *obj,
+static IPTR VimTablineContextMenuChoice(Class *cls, Object *obj,
     struct MUIP_ContextMenuChoice *msg)
 {
     struct VimTablineData *my = INST_DATA(cls,obj);
@@ -3451,7 +3446,7 @@ METHOD(VimScrollbar, Show, Show)
 // Input:                   Object *grp - Scrollbar group
 // Return:                  TRUE if group needs to be sorted, FALSE otherwise
 //------------------------------------------------------------------------------
-MUIDSP IPTR VimScrollbarSortNeeded(Object *grp)
+static IPTR VimScrollbarSortNeeded(Object *grp)
 {
     struct List *lst = NULL;
     get(grp, MUIA_Group_ChildList, &lst);
@@ -3480,7 +3475,7 @@ MUIDSP IPTR VimScrollbarSortNeeded(Object *grp)
 // Input:              Object *grp - Group of objects
 // Return:             Number of objects in group
 //------------------------------------------------------------------------------
-MUIDSP size_t VimScrollbarCount(Object *grp)
+static size_t VimScrollbarCount(Object *grp)
 {
     struct List *lst = NULL;
     get(grp, MUIA_Group_ChildList, &lst);
@@ -3503,7 +3498,7 @@ MUIDSP size_t VimScrollbarCount(Object *grp)
 //                        size_t cnt - Number of objects
 // Return:                -
 //------------------------------------------------------------------------------
-MUIDSP void VimScrollbarOrderAll(Object **obj, Object *grp, size_t cnt)
+static void VimScrollbarOrderAll(Object **obj, Object *grp, size_t cnt)
 {
     // MUIM_Group_Sort takes the objects in the message.  Unlike removing and
     // adding them, it doesn't clean them up and set them up again, which on
@@ -3536,7 +3531,7 @@ MUIDSP void VimScrollbarOrderAll(Object **obj, Object *grp, size_t cnt)
 //                         size_t cnt - Number of objects to copy
 // Return:                 Object * array if success full, NULL otherwisee
 //------------------------------------------------------------------------------
-MUIDSP Object **VimScrollbarGroupCopy(Object *grp, size_t cnt)
+static Object **VimScrollbarGroupCopy(Object *grp, size_t cnt)
 {
     // The array must be NULL terminated.
     Object **scs = calloc(cnt + 1, sizeof(scrollbar_T *));
@@ -3568,7 +3563,7 @@ MUIDSP Object **VimScrollbarGroupCopy(Object *grp, size_t cnt)
 // Input:             Object *grp - Group of scrollbars
 // Return:            -
 //------------------------------------------------------------------------------
-MUIDSP void VimScrollbarSort(Object *grp)
+static void VimScrollbarSort(Object *grp)
 {
     // Get number of objects in group.
     size_t cnt = VimScrollbarCount(grp);
@@ -3784,7 +3779,7 @@ METHOD0(VimScrollbar, Uninstall)
 // Input:            See BOOPSI docs
 // Return:           See BOOPSI docs
 //------------------------------------------------------------------------------
-MUIDSP IPTR VimScrollbarNew(Class *cls, Object *obj, struct opSet *msg)
+static IPTR VimScrollbarNew(Class *cls, Object *obj, struct opSet *msg)
 {
     // Get Vim scrollbar reference.
     scrollbar_T *sb = (scrollbar_T *) GetTagData(MUIA_VimScrollbar_Sb, 0,
