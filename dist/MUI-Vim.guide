@@ -51,6 +51,9 @@ Hollywood syntax highlighting.
 @TOC "Main"
 @{B}__NOW__@{UB}
 - Update to VIM __VER__
+
+@{B}2026-12-05@{UB}
+- Update to VIM 9.2.1470
 - GUI: Scrollbars on AROS
 - GUI: Popup menu ('mousemodel' popup)
 - GUI: Native tab pages line
