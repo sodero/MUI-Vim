@@ -177,6 +177,9 @@ static struct
     char **titles;  // NULL terminated titles of reg, NULL for the first one
     int first;      // Index of the tab page in the first page of reg
     int count;      // Number of pages in reg, 0 for the first one
+#ifdef __amigaos3__
+    int shown;      // Is Tbg shown?  MUI 3.8 always gives TRUE for MUIA_ShowMe
+#endif
 } Tab;
 static Object *gui_mui_tabline_reg(char **titles, int count, int active);
 static void gui_mui_tabline_free(char **titles);
@@ -5749,6 +5752,9 @@ void gui_mch_show_tabline(int showit)
     }
 
     set(Tbg, MUIA_ShowMe, showit);
+#ifdef __amigaos3__
+    Tab.shown = showit;
+#endif
 }
 
 //------------------------------------------------------------------------------
@@ -5756,6 +5762,9 @@ void gui_mch_show_tabline(int showit)
 //------------------------------------------------------------------------------
 int gui_mch_showing_tabline(void)
 {
+#ifdef __amigaos3__
+    return Tab.shown;
+#else
     IPTR shown = FALSE;
 
     if(Tbg)
@@ -5764,6 +5773,7 @@ int gui_mch_showing_tabline(void)
     }
 
     return (int) shown;
+#endif
 }
 
 //------------------------------------------------------------------------------
