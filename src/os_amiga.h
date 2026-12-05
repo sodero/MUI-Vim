@@ -70,14 +70,6 @@
 # define TEMPNAMELEN	12
 #endif
 
-#include <exec/types.h>
-#include <libraries/dos.h>
-#include <libraries/dosextens.h>
-
-#ifdef __MORPHOS__
-# include <dos/var.h>
-#endif
-
 #include <proto/exec.h>
 #include <proto/dos.h>
 #include <proto/intuition.h>
@@ -86,8 +78,6 @@
 
 #include <sys/stat.h>
 #include <unistd.h>
-#include <limits.h>
-#include <errno.h>
 #include <pwd.h>
 #include <grp.h>
 #include <dirent.h>
