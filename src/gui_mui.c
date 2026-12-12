@@ -28,6 +28,7 @@
 #include <proto/muimaster.h>
 #include <proto/icon.h>
 #include <proto/iffparse.h>
+#include <devices/input.h>
 #if __has_include(<devices/rawkeycodes.h>)
 # include <devices/rawkeycodes.h>
 #else
@@ -231,7 +232,7 @@ CLASS_DEF(VimCon)
     int cursor[3];
     int block, state, blink, xdelta, ydelta, xd1, yd1, xd2, yd2, width,
         height, left, right, top, bottom, fresh, xgrew, ygrew, findrepl,
-        tabsel, tabmenu, tabmenunr;
+        tabsel, tabmenu, tabmenunr, down, hover;
     IPTR drawflags;
     struct BitMap *bm;
     struct RastPort rp;
@@ -965,6 +966,86 @@ METHOD(VimCon, GetScreenDim, WidthPtr, HeightPtr)
 }
 
 //------------------------------------------------------------------------------
+// VimConGetMouse - Get the mouse position relative to the text area
+// Input:           XPtr - int * to contain (output) x
+//                  YPtr - int * to contain (output) y
+// Return:          TRUE if the window is open, FALSE otherwise (x and y -1)
+//------------------------------------------------------------------------------
+METHOD(VimCon, GetMouse, XPtr, YPtr)
+{
+    int *x = (int *) msg->XPtr, *y = (int *) msg->YPtr;
+
+    // Not set up (iconified), the mouse can't be on the text area.
+    if(!my->bm || !_window(me))
+    {
+        *x = *y = -1;
+        return FALSE;
+    }
+
+    // Intuition keeps the window's mouse position up to date, relative to the
+    // window, like the IDCMP messages the event handlers get.
+    *x = _window(me)->MouseX - my->left;
+    *y = _window(me)->MouseY - my->top;
+    return TRUE;
+}
+
+//------------------------------------------------------------------------------
+// VimConSetMouse - Move the pointer.
+// Input:           X - x relative to the text area
+//                  Y - y relative to the text area
+// Return:          TRUE if the pointer was moved, FALSE otherwise
+//------------------------------------------------------------------------------
+METHOD(VimCon, SetMouse, X, Y)
+{
+    struct Window *w = _window(me);
+
+    // Not set up (iconified), the text area isn't on the screen.
+    if(!my->bm || !w)
+    {
+        return FALSE;
+    }
+
+    struct IEPointerPixel pp = { 0 };
+    struct InputEvent ie = { 0 };
+
+    pp.iepp_Screen = w->WScreen;
+    pp.iepp_Position.X = w->LeftEdge + my->left + (LONG) msg->X;
+    pp.iepp_Position.Y = w->TopEdge + my->top + (LONG) msg->Y;
+    ie.ie_Class = IECLASS_NEWPOINTERPOS;
+    ie.ie_SubClass = IESUBCLASS_PIXEL;
+    ie.ie_Code = IECODE_NOBUTTON;
+    ie.ie_EventAddress = &pp;
+
+    IPTR res = FALSE;
+    struct MsgPort *port = CreateMsgPort();
+
+    if(port)
+    {
+        struct IOStdReq *io = (struct IOStdReq *)
+            CreateIORequest(port, sizeof(struct IOStdReq));
+
+        if(io)
+        {
+            if(!OpenDevice((STRPTR) "input.device", 0,
+                           (struct IORequest *) io, 0))
+            {
+                io->io_Command = IND_WRITEEVENT;
+                io->io_Data = &ie;
+                io->io_Length = sizeof(ie);
+                res = DoIO((struct IORequest *) io) ? FALSE : TRUE;
+                CloseDevice((struct IORequest *) io);
+            }
+
+            DeleteIORequest((struct IORequest *) io);
+        }
+
+        DeleteMsgPort(port);
+    }
+
+    return res;
+}
+
+//------------------------------------------------------------------------------
 // VimConSetShellSize - Resize the window to give the text area a new size
 // Input:               Width - Text area width in pixels
 //                      Height - Text area height in pixels
@@ -1587,6 +1668,8 @@ static IPTR VimConNew(Class *cls, Object *obj, struct opSet *msg)
     my->height = my->left = my->right =
     my->top = my->bottom = my->fresh = my->findrepl = 0;
     my->tabsel = my->tabmenu = my->tabmenunr = 0;
+    my->down = -1;
+    my->hover = FALSE;
 #ifdef MUIVIM_FEAT_PENS
     my->cm = NULL;
     my->pens = 0;
@@ -1798,6 +1881,44 @@ static void VimConRemEvent(Class *cls, Object *obj, ULONG event)
 }
 
 //------------------------------------------------------------------------------
+// VimConHover - Get pointer moves without a button down, or stop getting them.
+//               Vim needs them for 'mousefocus', 'mousemoveevent' and popup
+//               windows; IDCMP_MOUSEMOVE is a message for every move.
+// Input:        Enable - TRUE to get them, FALSE to stop
+// Return:       TRUE
+//------------------------------------------------------------------------------
+METHOD(VimCon, Hover, Enable)
+{
+    my->hover = msg->Enable ? TRUE : FALSE;
+
+    // Dragging, the button release sets this up.
+    if(my->down >= 0)
+    {
+        return TRUE;
+    }
+
+    // Not set up (iconified), Setup adds the handler with these events.
+    if(!my->bm)
+    {
+        my->event.ehn_Events = my->hover ?
+            my->event.ehn_Events | IDCMP_MOUSEMOVE :
+            my->event.ehn_Events & ~IDCMP_MOUSEMOVE;
+        return TRUE;
+    }
+
+    if(my->hover)
+    {
+        VimConAddEvent(VimConClass->mcc_Class, me, IDCMP_MOUSEMOVE);
+    }
+    else
+    {
+        VimConRemEvent(VimConClass->mcc_Class, me, IDCMP_MOUSEMOVE);
+    }
+
+    return TRUE;
+}
+
+//------------------------------------------------------------------------------
 // VimConMouseModifiers - Vim mouse modifiers from IntuiMessage qualifiers
 // Input:                 Qualifier
 // Return:                MOUSE_SHIFT, MOUSE_CTRL and MOUSE_ALT bits
@@ -1849,6 +1970,22 @@ static int VimConMouseMove(Class *cls, Object *obj,
 {
     struct VimConData *my = INST_DATA(cls,obj);
     static int x = 0, y = 0, tick = FALSE;
+
+    // No button down: the pointer moved, see VimConHover.
+    if(my->down < 0)
+    {
+        if(msg->imsg->Class != IDCMP_MOUSEMOVE ||
+           VimConMouseOutside(my, msg->imsg))
+        {
+            return FALSE;
+        }
+
+        gui_mouse_moved(msg->imsg->MouseX - my->left,
+                        msg->imsg->MouseY - my->top);
+
+        // Only wake Vim up when it has something to do.
+        return !vim_is_input_buf_empty();
+    }
 
     // Replace MOUSEMOVE with INTUITICKS when we're outside
     if(VimConMouseOutside(my, msg->imsg))
@@ -1910,9 +2047,9 @@ static int VimConMouseRepeated(ULONG s, ULONG us, ULONG s0, ULONG us0)
 static int VimConMouseHandleButton(Class *cls, Object *obj,
     struct MUIP_HandleEvent *msg)
 {
-    // The button last pressed, and when each button was last pressed.
-    static int down = -1;
+    // When each button was last pressed.
     static ULONG secs[2], micros[2];
+
     struct VimConData *my = INST_DATA(cls,obj);
     struct IntuiMessage *im = msg->imsg;
     int button;
@@ -1946,20 +2083,28 @@ static int VimConMouseHandleButton(Class *cls, Object *obj,
 
         secs[button] = im->Seconds;
         micros[button] = im->Micros;
-        down = button;
+        my->down = button;
         VimConAddEvent(cls, obj, IDCMP_MOUSEMOVE);
         gui_send_mouse_event(button, x, y, repeated, mods);
         return TRUE;
     }
 
     // Button released -> stop dragging if we're doing so.
-    if(button != down)
+    if(button != my->down)
     {
         return FALSE;
     }
 
-    down = -1;
-    VimConRemEvent(cls, obj, IDCMP_MOUSEMOVE|IDCMP_INTUITICKS);
+    // Keep the pointer moves Vim wants without a button, see VimConHover.
+    my->down = -1;
+    VimConRemEvent(cls, obj, my->hover ? IDCMP_INTUITICKS :
+        IDCMP_MOUSEMOVE|IDCMP_INTUITICKS);
+
+    if(my->hover)
+    {
+        VimConAddEvent(cls, obj, IDCMP_MOUSEMOVE);
+    }
+
     gui_send_mouse_event(MOUSE_RELEASE, x, y, FALSE, mods);
     return TRUE;
 }
@@ -2758,6 +2903,9 @@ DISPATCH(VimCon)
         case M_ID(VimCon, FindRepl): return M_FN(VimCon, FindRepl);
         case M_ID(VimCon, Focus): return M_FN(VimCon, Focus);
         case M_ID(VimCon, GetScreenDim): return M_FN(VimCon, GetScreenDim);
+        case M_ID(VimCon, GetMouse): return M_FN(VimCon, GetMouse);
+        case M_ID(VimCon, Hover): return M_FN(VimCon, Hover);
+        case M_ID(VimCon, SetMouse): return M_FN(VimCon, SetMouse);
         case M_ID(VimCon, SetShellSize): return M_FN(VimCon, SetShellSize);
         case M_ID(VimCon, SetWinPos): return M_FN(VimCon, SetWinPos);
         case M_ID(VimCon, Yield): return M_FN0(VimCon, Yield);
@@ -4039,19 +4187,20 @@ guicolor_T gui_mch_get_color(char_u *name)
 }
 
 //------------------------------------------------------------------------------
-// gui_mch_getmouse - Not supported
+// gui_mch_getmouse - Get the mouse position relative to the text area, -1, -1
+//                    while the window is closed (iconified)
 //------------------------------------------------------------------------------
 void gui_mch_getmouse(int *x, int *y)
 {
-    *x = 0;
-    *y = 0;
+    (void) DoMethod(Con, M_ID(VimCon, GetMouse), (IPTR) x, (IPTR) y);
 }
 
 //------------------------------------------------------------------------------
-// gui_mch_setmouse - Not supported
+// gui_mch_setmouse - Move the pointer, x and y relative to the text area
 //------------------------------------------------------------------------------
-void gui_mch_setmouse(int x UNUSED, int y UNUSED)
+void gui_mch_setmouse(int x, int y)
 {
+    (void) DoMethod(Con, M_ID(VimCon, SetMouse), (IPTR) x, (IPTR) y);
 }
 
 //------------------------------------------------------------------------------
@@ -4091,6 +4240,13 @@ int gui_mch_wait_for_chars(int wtime)
 
     // 'mousemodel' may have changed.
     gui_mui_popup_enable();
+
+    // Get pointer moves only while Vim wants them, see gui_mouse_moved().
+    (void) DoMethod(Con, M_ID(VimCon, Hover), (IPTR) (p_mousef || p_mousemev
+#ifdef FEAT_PROP_POPUP
+        || popup_uses_mouse_move
+#endif
+        ));
 
     // Wake up after wtime milliseconds.  The timer only sets a flag that
     // GetState returns, Vim isn't called from the MUI message loop.
