@@ -1,4 +1,4 @@
-*builtin.txt*	For Vim version 9.2.  Last change: 2026 Dec 03
+*builtin.txt*	For Vim version 9.2.  Last change: 2026 Dec 12
 
 
 		  VIM REFERENCE MANUAL	  by Bram Moolenaar
@@ -13764,6 +13764,7 @@ gui_gtk3		Compiled with GTK+ 3 GUI (gui_gtk is also defined).
 gui_haiku		Compiled with Haiku GUI.
 gui_mac			Compiled with Macintosh GUI.
 gui_motif		Compiled with Motif GUI.
+gui_mui			Compiled with MUI GUI.
 gui_photon		Compiled with Photon GUI.
 gui_running		Vim is running in the GUI, or it will start soon.
 gui_win32		Compiled with MS-Windows Win32 GUI.
