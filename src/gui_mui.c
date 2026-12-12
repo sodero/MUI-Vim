@@ -5254,7 +5254,7 @@ int gui_mch_adjust_charheight(void)
 }
 
 //------------------------------------------------------------------------------
-// gui_mch_new_colors - Not supported (not needed)
+// gui_mch_new_colors - Clear the text area with the new background colour
 //------------------------------------------------------------------------------
 void gui_mch_new_colors(void)
 {
