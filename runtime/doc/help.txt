@@ -1,4 +1,4 @@
-*help.txt*	For Vim version 9.2.  Last change: 2026 Feb 14
+*help.txt*	For Vim version 9.2.  Last change: 2026 Dec 12
 
 			VIM - main help file
 									 k
@@ -184,6 +184,7 @@ Language support ~
 
 GUI ~
 |gui.txt|	Graphical User Interface (GUI)
+|gui_mui.txt|	MUI GUI
 |gui_w32.txt|	Win32 GUI
 |gui_x11.txt|	X11 GUI
 

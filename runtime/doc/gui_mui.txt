@@ -1,0 +1,125 @@
+*gui_mui.txt*	For Vim version 9.2.  Last change: 2026 Dec 12
+
+
+		  VIM REFERENCE MANUAL	  by Bram Moolenaar
+
+
+Vim's MUI Graphical User Interface			*gui-mui* *MUI*
+
+1. Starting the GUI		|gui-mui-start|
+2. Window, screen and font	|gui-mui-window|
+3. Keyboard and mouse		|gui-mui-input|
+4. Menus, toolbar and tabs	|gui-mui-menus|
+5. Dialogs and clipboard	|gui-mui-dialogs|
+6. Limitations			|gui-mui-limits|
+
+Other relevant documentation:
+|gui.txt|	For generic items of the GUI.
+|os_amiga.txt|	For Amiga specific items.
+
+The MUI GUI runs on AmigaOS 3, AmigaOS 4, AROS and MorphOS.  It needs MUI 3.8
+or later (Zune on AROS) and the TheBar custom class.  To check for it in a
+script: >
+	:if has("gui_mui")
+<
+
+==============================================================================
+1. Starting the GUI					*gui-mui-start*
+
+The GUI starts when Vim is started from the Workbench, when the program name
+starts with "g" (the "gVim" program), or with the |-g| argument.  To use Vim
+in the Shell instead, give the |-v| argument: >
+	gVim -v file.txt
+
+The toolbar images and the program icon are read from "VIM:icons".  When
+"VIM:icons" can't be found, a requester says so.
+
+==============================================================================
+2. Window, screen and font				*gui-mui-window*
+
+The MUI settings of the application decide on which screen the window opens
+and which fonts are used.  Use "MUI Settings..." in the "MUI" menu to change
+them.  The text is drawn with the fixed width font from these settings,
+'guifont' is not used.
+
+The window opens with the size 'columns' and 'lines' give, centered on the
+screen or where |:winpos| in a vimrc or gvimrc file puts it.  When the window
+has been snapshotted in MUI, the size and position of the snapshot are used
+instead.  Setting 'lines' or 'columns' later resizes the window, and |:winpos|
+moves it.
+
+On AmigaOS 3 Vim gets pens from the palette of the screen, so on a screen with
+few colors the colors are as close as the palette allows.
+
+The beep is the system beep, and 'visualbell' flashes the window.
+"VIM:vimrc" turns off both, see 'visualbell'.
+
+CTRL-Z and |:suspend| iconify Vim, like the iconify gadget of the window.
+
+==============================================================================
+3. Keyboard and mouse					*gui-mui-input*
+
+The keys give the characters of the keymap.  The cursor keys, the function
+keys, Help, Del, Ins, Home, End, Page Up and Page Down give the special keys
+<Up>, <F1>, <Help>, <Del> and so on.  With Shift, Ctrl, Alt or an Amiga key
+held, these give the <S-, <C-, <A- and <M- variants, e.g. an Amiga key with
+cursor up gives <M-Up>.
+
+Typing CTRL-C in the window does not interrupt a long command.  A break signal
+does: CTRL-C in the Shell that Vim was started from, or the Break command.
+When Vim is waiting for input, a break signal makes it exit.  The swap files
+of modified buffers are kept, so they can be recovered with |-r|.
+
+The left mouse button positions the cursor and selects text, see |gui-mouse|.
+The right mouse button shows the menus of the window.  When 'mousemodel' is
+"popup", which "VIM:vimrc" sets, the right mouse button over the text shows
+the |popup-menu| instead.  The scroll wheel scrolls up and down, and sideways
+when the mouse has a horizontal wheel.
+
+'mousefocus', 'mousehide' and 'mousemoveevent' work.  "VIM:vimrc" resets
+'mousehide'.  The shape of the mouse pointer doesn't change, |+mouseshape| is
+not included.
+
+Files and drawers dropped on the window are edited, see |drag-n-drop|.
+
+==============================================================================
+4. Menus, toolbar and tabs				*gui-mui-menus*
+
+The menus are in the menu strip of the window.  The extra "MUI" menu has the
+MUI settings and information about MUI.  The menus can't be turned off with
+'guioptions', and tear-off menus are not supported.
+
+The toolbar uses the TheBar class and the images in "VIM:icons".  It has 19
+buttons in a fixed order: Open, Save, SaveAll, Undo, Redo, Cut, Copy, Paste,
+Replace, FindNext, FindPrev, LoadSesn, SaveSesn, RunScript, Make, RunCtags,
+TagJump, Help and FindHelp, see |builtin-tools|.  A ToolBar menu item gets the
+button with its built-in image, found by its name or with "BuiltIn{nr}".
+Other items get no button, the "icon=" argument is not used, and buttons
+can't be removed or hidden.
+
+With 'e' in 'guioptions' the tab pages line is a MUI register, see |tabpage|.
+'guitablabel' is used, 'guitabtooltip' is not.  The right mouse button on a
+tab shows the |tabline-menu|, which acts on that tab.
+
+==============================================================================
+5. Dialogs and clipboard				*gui-mui-dialogs*
+
+|:confirm|, |confirm()| and |inputdialog()| use MUI requesters, |:browse| uses
+the ASL file and drawer requesters, and |:promptfind| and |:promptrepl| open
+MUI windows.
+
+The "* and "+ registers are the same.  They use unit 0 of the clipboard
+(text in IFF FTXT form), like other Amiga programs.  See |quotestar|.
+
+==============================================================================
+6. Limitations						*gui-mui-limits*
+
+- Text is drawn byte by byte with an 8-bit font, so 'encoding' should be an
+  8-bit encoding such as "latin1".  With "utf-8" characters above 127 are not
+  shown correctly.
+- Undercurl, which spell checking uses, and strikethrough are not drawn.
+  Italic text is underlined.
+- 'guifont' and 'linespace' have no effect.
+- Balloon evaluation is not included, and |:popup| does nothing.
+
+ vim:tw=78:sw=4:ts=8:noet:ft=help:norl:

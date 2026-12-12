@@ -5804,6 +5804,7 @@ MS-DOS	os_msdos.txt	/*MS-DOS*
 MS-Windows	os_win32.txt	/*MS-Windows*
 MSDOS	os_msdos.txt	/*MSDOS*
 MSVisualStudio	if_ole.txt	/*MSVisualStudio*
+MUI	gui_mui.txt	/*MUI*
 MVS	os_390.txt	/*MVS*
 Mac	os_mac.txt	/*Mac*
 Mac-format	editing.txt	/*Mac-format*
@@ -8322,6 +8323,13 @@ gui-mouse-move	gui.txt	/*gui-mouse-move*
 gui-mouse-select	gui.txt	/*gui-mouse-select*
 gui-mouse-status	gui.txt	/*gui-mouse-status*
 gui-mouse-various	gui.txt	/*gui-mouse-various*
+gui-mui	gui_mui.txt	/*gui-mui*
+gui-mui-dialogs	gui_mui.txt	/*gui-mui-dialogs*
+gui-mui-input	gui_mui.txt	/*gui-mui-input*
+gui-mui-limits	gui_mui.txt	/*gui-mui-limits*
+gui-mui-menus	gui_mui.txt	/*gui-mui-menus*
+gui-mui-start	gui_mui.txt	/*gui-mui-start*
+gui-mui-window	gui_mui.txt	/*gui-mui-window*
 gui-pty	gui_x11.txt	/*gui-pty*
 gui-pty-erase	gui_x11.txt	/*gui-pty-erase*
 gui-resources	gui_x11.txt	/*gui-resources*
@@ -8355,6 +8363,7 @@ gui-x11-printing	gui_x11.txt	/*gui-x11-printing*
 gui-x11-start	gui_x11.txt	/*gui-x11-start*
 gui-x11-various	gui_x11.txt	/*gui-x11-various*
 gui.txt	gui.txt	/*gui.txt*
+gui_mui.txt	gui_mui.txt	/*gui_mui.txt*
 gui_running	builtin.txt	/*gui_running*
 gui_w32.txt	gui_w32.txt	/*gui_w32.txt*
 gui_x11.txt	gui_x11.txt	/*gui_x11.txt*

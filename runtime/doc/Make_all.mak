@@ -26,6 +26,7 @@ DOCS = \
 	ft_rust.txt \
 	ft_sql.txt \
 	gui.txt \
+	gui_mui.txt \
 	gui_w32.txt \
 	gui_x11.txt \
 	hangulin.txt \
@@ -183,6 +184,7 @@ HTMLS = \
 	ft_rust.html \
 	ft_sql.html \
 	gui.html \
+	gui_mui.html \
 	gui_w32.html \
 	gui_x11.html \
 	hangulin.html \

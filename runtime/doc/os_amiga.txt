@@ -1,4 +1,4 @@
-*os_amiga.txt*	For Vim version 9.2.  Last change: 2026 Nov 25
+*os_amiga.txt*	For Vim version 9.2.  Last change: 2026 Dec 12
 
 
 		  VIM REFERENCE MANUAL	  by Bram Moolenaar
@@ -6,7 +6,8 @@
 
 							*Amiga*
 This file contains the particularities for the Amiga version of Vim.
-There is also a section specifically for |MorphOS| below.
+There is also a section specifically for |MorphOS| below.  The MUI GUI is
+described in |gui_mui.txt|.
 
 NOTE: The Amiga code is still included, but has not been maintained or tested.
 
