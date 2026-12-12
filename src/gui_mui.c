@@ -4141,11 +4141,10 @@ void gui_mch_set_bg_color(guicolor_T bg)
 }
 
 //------------------------------------------------------------------------------
-// gui_mch_set_sp_color
+// gui_mch_set_sp_color - Not supported (no undercurl)
 //------------------------------------------------------------------------------
-void gui_mch_set_sp_color(guicolor_T sp)
+void gui_mch_set_sp_color(guicolor_T sp UNUSED)
 {
-    (void) DoMethod(Con, M_ID(VimCon, SetFgColor), (IPTR) sp);
 }
 
 //------------------------------------------------------------------------------
