@@ -1965,6 +1965,42 @@ static int VimConMouseHandleButton(Class *cls, Object *obj,
 }
 
 //------------------------------------------------------------------------------
+// Special keys: raw key code and the Vim key code it's sent as.  Also used by
+// gui_mch_haskey().
+//------------------------------------------------------------------------------
+static struct
+{
+    UWORD code;
+    char_u vim_code0;
+    char_u vim_code1;
+} special_keys[] =
+{
+    { RAWKEY_UP,       'k', 'u' },
+    { RAWKEY_DOWN,     'k', 'd' },
+    { RAWKEY_LEFT,     'k', 'l' },
+    { RAWKEY_RIGHT,    'k', 'r' },
+    { RAWKEY_F1,       'k', '1' },
+    { RAWKEY_F2,       'k', '2' },
+    { RAWKEY_F3,       'k', '3' },
+    { RAWKEY_F4,       'k', '4' },
+    { RAWKEY_F5,       'k', '5' },
+    { RAWKEY_F6,       'k', '6' },
+    { RAWKEY_F7,       'k', '7' },
+    { RAWKEY_F8,       'k', '8' },
+    { RAWKEY_F9,       'k', '9' },
+    { RAWKEY_F10,      'k', ';' },
+    { RAWKEY_F11,      'F', '1' },
+    { RAWKEY_F12,      'F', '2' },
+    { RAWKEY_HELP,     '%', '1' },
+    { RAWKEY_DELETE,   'k', 'D' },
+    { RAWKEY_INSERT,   'k', 'I' },
+    { RAWKEY_HOME,     'k', 'h' },
+    { RAWKEY_END,      '@', '7' },
+    { RAWKEY_PAGEUP,   'k', 'P' },
+    { RAWKEY_PAGEDOWN, 'k', 'N' }
+};
+
+//------------------------------------------------------------------------------
 // VimConHandleRaw - Handle raw key event
 // Input:            Instance data, IDCMP RAW event message
 // Return:           TRUE
@@ -1989,34 +2025,9 @@ static int VimConHandleRaw(struct VimConData *my, struct MUIP_HandleEvent *msg)
         return TRUE;
     }
 
-    int c;
-
     // No, something else....
     switch(msg->imsg->Code)
     {
-        case RAWKEY_UP: c = TO_SPECIAL('k', 'u'); break;
-        case RAWKEY_DOWN: c = TO_SPECIAL('k', 'd'); break;
-        case RAWKEY_LEFT: c = TO_SPECIAL('k', 'l'); break;
-        case RAWKEY_RIGHT: c = TO_SPECIAL('k', 'r'); break;
-        case RAWKEY_F1: c = TO_SPECIAL('k', '1'); break;
-        case RAWKEY_F2: c = TO_SPECIAL('k', '2'); break;
-        case RAWKEY_F3: c = TO_SPECIAL('k', '3'); break;
-        case RAWKEY_F4: c = TO_SPECIAL('k', '4'); break;
-        case RAWKEY_F5: c = TO_SPECIAL('k', '5'); break;
-        case RAWKEY_F6: c = TO_SPECIAL('k', '6'); break;
-        case RAWKEY_F7: c = TO_SPECIAL('k', '7'); break;
-        case RAWKEY_F8: c = TO_SPECIAL('k', '8'); break;
-        case RAWKEY_F9: c = TO_SPECIAL('k', '9'); break;
-        case RAWKEY_F10: c = TO_SPECIAL('k', ';'); break;
-        case RAWKEY_F11: c = TO_SPECIAL('F', '1'); break;
-        case RAWKEY_F12: c = TO_SPECIAL('F', '2'); break;
-        case RAWKEY_HELP: c = TO_SPECIAL('%', '1'); break;
-        case RAWKEY_DELETE: c = TO_SPECIAL('k', 'D'); break;
-        case RAWKEY_INSERT: c = TO_SPECIAL('k', 'I'); break;
-        case RAWKEY_HOME: c = TO_SPECIAL('k', 'h'); break;
-        case RAWKEY_END: c = TO_SPECIAL('@', '7'); break;
-        case RAWKEY_PAGEUP: c = TO_SPECIAL('k', 'P'); break;
-        case RAWKEY_PAGEDOWN: c = TO_SPECIAL('k', 'N'); break;
         case RAWKEY_NM_WHEEL_DOWN:
             gui_send_mouse_event(MOUSE_5, msg->imsg->MouseX - my->left,
                                  msg->imsg->MouseY - my->top, FALSE,
@@ -2040,8 +2051,18 @@ static int VimConHandleRaw(struct VimConData *my, struct MUIP_HandleEvent *msg)
                                  msg->imsg->MouseY - my->top, FALSE,
                                  VimConMouseModifiers(msg->imsg->Qualifier));
             return TRUE;
+    }
 
-        default: return FALSE;
+    int c = 0;
+
+    for(size_t i = 0; i < ARRAY_LENGTH(special_keys); i++)
+    {
+        if(special_keys[i].code == msg->imsg->Code)
+        {
+            c = TO_SPECIAL(special_keys[i].vim_code0,
+                           special_keys[i].vim_code1);
+            break;
+        }
     }
 
     if(!c)
@@ -4983,11 +5004,21 @@ void gui_mch_new_colors(void)
 }
 
 //------------------------------------------------------------------------------
-// gui_mch_haskey - Not supported
+// gui_mch_haskey - Return OK if the GUI can send the key with termcap name
+//                  "name", FAIL otherwise
 //------------------------------------------------------------------------------
-int gui_mch_haskey(char_u *name UNUSED)
+int gui_mch_haskey(char_u *name)
 {
-    return OK;
+    for(size_t i = 0; i < ARRAY_LENGTH(special_keys); i++)
+    {
+        if(name[0] == special_keys[i].vim_code0 &&
+           name[1] == special_keys[i].vim_code1)
+        {
+            return OK;
+        }
+    }
+
+    return FAIL;
 }
 
 //------------------------------------------------------------------------------
