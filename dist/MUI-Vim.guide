@@ -51,6 +51,11 @@ Hollywood syntax highlighting.
 @TOC "Main"
 @{B}__NOW__@{UB}
 - Update to VIM __VER__
+- GUI: 'mousefocus' and 'mousemoveevent'
+- GUI: 'mousehide' (off in VIM:vimrc)
+- GUI: The special colour (guisp) no longer changes the text colour
+- GUI: :set <key> and <t_xx> only accept keys the GUI has
+- Help page for the MUI GUI (:help gui-mui)
 
 @{B}2026-12-05@{UB}
 - Update to VIM 9.2.1470
