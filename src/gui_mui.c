@@ -164,6 +164,7 @@ static IPTR C ## F(Object *me UNUSED, struct C ## Data *my UNUSED)
 //------------------------------------------------------------------------------
 //------------------------------------------------------------------------------
 static Object *App, *Win, *Con, *Mnu, *Tlb, *Lsg, *Bsg, *Rsg, *Tbg, *Tbm;
+static UWORD *BlankPointer;
 static void gui_mui_menu_change(int begin);
 static void gui_mui_findrepl_do(int type);
 
@@ -1823,6 +1824,9 @@ static IPTR VimConCleanup(Class *cls, Object *obj, Msg msg)
     // Input handler for keys and mouse is always present
     DoMethod(_win(obj), MUIM_Window_RemEventHandler, &my->event);
 
+    // The window takes the blank pointer with it.
+    gui.pointer_hidden = false;
+
     // Free off screen buffer
     if(my->bm)
     {
@@ -1881,40 +1885,113 @@ static void VimConRemEvent(Class *cls, Object *obj, ULONG event)
 }
 
 //------------------------------------------------------------------------------
-// VimConHover - Get pointer moves without a button down, or stop getting them.
-//               Vim needs them for 'mousefocus', 'mousemoveevent' and popup
-//               windows; IDCMP_MOUSEMOVE is a message for every move.
-// Input:        Enable - TRUE to get them, FALSE to stop
-// Return:       TRUE
+// VimConMoves - Get pointer moves without a button down while Vim wants them
+//               (see VimConHover) or the pointer is hidden, else stop getting
+//               them.  IDCMP_MOUSEMOVE is a message for every move.
+// Input:        -
+// Return:       -
 //------------------------------------------------------------------------------
-METHOD(VimCon, Hover, Enable)
+static void VimConMoves(Class *cls, Object *obj)
 {
-    my->hover = msg->Enable ? TRUE : FALSE;
+    struct VimConData *my = INST_DATA(cls,obj);
+    int want = my->hover || gui.pointer_hidden;
 
     // Dragging, the button release sets this up.
     if(my->down >= 0)
     {
-        return TRUE;
+        return;
     }
 
     // Not set up (iconified), Setup adds the handler with these events.
     if(!my->bm)
     {
-        my->event.ehn_Events = my->hover ?
+        my->event.ehn_Events = want ?
             my->event.ehn_Events | IDCMP_MOUSEMOVE :
             my->event.ehn_Events & ~IDCMP_MOUSEMOVE;
-        return TRUE;
+        return;
     }
 
-    if(my->hover)
+    if(want)
     {
-        VimConAddEvent(VimConClass->mcc_Class, me, IDCMP_MOUSEMOVE);
+        VimConAddEvent(cls, obj, IDCMP_MOUSEMOVE);
     }
     else
     {
-        VimConRemEvent(VimConClass->mcc_Class, me, IDCMP_MOUSEMOVE);
+        VimConRemEvent(cls, obj, IDCMP_MOUSEMOVE);
+    }
+}
+
+//------------------------------------------------------------------------------
+// VimConHover - Say whether Vim wants pointer moves without a button down, for
+//               'mousefocus', 'mousemoveevent' and popup windows.  See
+//               VimConMoves.
+// Input:        Enable - TRUE if Vim wants them, FALSE otherwise
+// Return:       TRUE
+//------------------------------------------------------------------------------
+METHOD(VimCon, Hover, Enable)
+{
+    my->hover = msg->Enable ? TRUE : FALSE;
+    VimConMoves(VimConClass->mcc_Class, me);
+    return TRUE;
+}
+
+//------------------------------------------------------------------------------
+// VimConPointer - Hide or show the pointer ('mousehide').  Intuition shows a
+//                 blank sprite instead.
+// Input:          TRUE to hide, FALSE to show
+// Return:         -
+//------------------------------------------------------------------------------
+static void VimConPointer(Class *cls, Object *obj, int hide)
+{
+    struct VimConData *my = INST_DATA(cls,obj);
+    struct Window *w = my->bm ? _window(obj) : NULL;
+
+    if((hide ? true : false) == gui.pointer_hidden)
+    {
+        return;
     }
 
+    if(hide)
+    {
+        // Two control words, one line of two words, two end words.  Chip
+        // memory for the classic chip set.  Freed in gui_mch_exit().
+        if(!BlankPointer)
+        {
+            BlankPointer = AllocVec(6 * sizeof(UWORD), MEMF_CLEAR |
+#ifdef __amigaos3__
+                MEMF_CHIP);
+#else
+                MEMF_ANY);
+#endif
+        }
+
+        if(!w || !BlankPointer)
+        {
+            return;
+        }
+
+        SetPointer(w, BlankPointer, 1, 16, 0, 0);
+    }
+    else
+    if(w)
+    {
+        ClearPointer(w);
+    }
+
+    gui.pointer_hidden = hide ? true : false;
+
+    // The first pointer move shows it again.
+    VimConMoves(cls, obj);
+}
+
+//------------------------------------------------------------------------------
+// VimConMouseHide - Hide or show the pointer
+// Input:            Hide - TRUE to hide, FALSE to show
+// Return:           TRUE
+//------------------------------------------------------------------------------
+METHOD(VimCon, MouseHide, Hide)
+{
+    VimConPointer(VimConClass->mcc_Class, me, msg->Hide ? TRUE : FALSE);
     return TRUE;
 }
 
@@ -2095,15 +2172,10 @@ static int VimConMouseHandleButton(Class *cls, Object *obj,
         return FALSE;
     }
 
-    // Keep the pointer moves Vim wants without a button, see VimConHover.
+    // Keep the pointer moves wanted without a button, see VimConMoves.
     my->down = -1;
-    VimConRemEvent(cls, obj, my->hover ? IDCMP_INTUITICKS :
-        IDCMP_MOUSEMOVE|IDCMP_INTUITICKS);
-
-    if(my->hover)
-    {
-        VimConAddEvent(cls, obj, IDCMP_MOUSEMOVE);
-    }
+    VimConRemEvent(cls, obj, IDCMP_INTUITICKS);
+    VimConMoves(cls, obj);
 
     gui_send_mouse_event(MOUSE_RELEASE, x, y, FALSE, mods);
     return TRUE;
@@ -2150,8 +2222,10 @@ static struct
 // Input:            Instance data, IDCMP RAW event message
 // Return:           TRUE
 //------------------------------------------------------------------------------
-static int VimConHandleRaw(struct VimConData *my, struct MUIP_HandleEvent *msg)
+static int VimConHandleRaw(Class *cls, Object *obj,
+    struct MUIP_HandleEvent *msg)
 {
+    struct VimConData *my = INST_DATA(cls,obj);
     static TEXT b[4];
     static char_u s[6];
     static struct InputEvent ie = { .ie_Class = IECLASS_RAWKEY };
@@ -2166,6 +2240,11 @@ static int VimConHandleRaw(struct VimConData *my, struct MUIP_HandleEvent *msg)
 
     if(w == 1)
     {
+        if(p_mh)
+        {
+            VimConPointer(cls, obj, TRUE);
+        }
+
         add_to_input_buf(b, w);
         return TRUE;
     }
@@ -2246,6 +2325,11 @@ static int VimConHandleRaw(struct VimConData *my, struct MUIP_HandleEvent *msg)
         s[l++] = (char_u) c;
     }
 
+    if(p_mh)
+    {
+        VimConPointer(cls, obj, TRUE);
+    }
+
     add_to_input_buf(s, l);
     return TRUE;
 }
@@ -2261,9 +2345,17 @@ static IPTR VimConHandleEvent(Class *cls, Object *obj,
     struct VimConData *my = INST_DATA(cls,obj);
     int handled = FALSE;
 
+    // Show a hidden pointer on any mouse move or click in the window, like
+    // other GUIs.
+    if(gui.pointer_hidden && (msg->imsg->Class == IDCMP_MOUSEMOVE ||
+                              msg->imsg->Class == IDCMP_MOUSEBUTTONS))
+    {
+        VimConPointer(cls, obj, FALSE);
+    }
+
     if(msg->imsg->Class == IDCMP_RAWKEY)
     {
-        handled = VimConHandleRaw(my, msg);
+        handled = VimConHandleRaw(cls, obj, msg);
     }
     else
     if(msg->imsg->Class == IDCMP_MOUSEBUTTONS)
@@ -2289,7 +2381,7 @@ static IPTR VimConHandleEvent(Class *cls, Object *obj,
             iwd->WheelX < 0 ? RAWKEY_NM_WHEEL_LEFT :
             iwd->WheelX > 0 ? RAWKEY_NM_WHEEL_RIGHT : 0;
 
-        handled = VimConHandleRaw(my, msg);
+        handled = VimConHandleRaw(cls, obj, msg);
     }
 #endif
 
@@ -2745,6 +2837,7 @@ METHOD(VimCon, Focus, Active)
     if(!msg->Active)
     {
         DoMethod(me, M_ID(VimCon, StopBlink));
+        VimConPointer(VimConClass->mcc_Class, me, FALSE);
     }
 
     // Sets gui.in_focus, redraws the cursor and queues FocusGained or
@@ -2905,6 +2998,7 @@ DISPATCH(VimCon)
         case M_ID(VimCon, GetScreenDim): return M_FN(VimCon, GetScreenDim);
         case M_ID(VimCon, GetMouse): return M_FN(VimCon, GetMouse);
         case M_ID(VimCon, Hover): return M_FN(VimCon, Hover);
+        case M_ID(VimCon, MouseHide): return M_FN(VimCon, MouseHide);
         case M_ID(VimCon, SetMouse): return M_FN(VimCon, SetMouse);
         case M_ID(VimCon, SetShellSize): return M_FN(VimCon, SetShellSize);
         case M_ID(VimCon, SetWinPos): return M_FN(VimCon, SetWinPos);
@@ -4783,6 +4877,13 @@ void gui_mch_exit(int rc UNUSED)
         set(Win, MUIA_Window_Open, FALSE);
         MUI_DisposeObject(App);
 
+        // No window uses the blank pointer any more.
+        if(BlankPointer)
+        {
+            FreeVec(BlankPointer);
+            BlankPointer = NULL;
+        }
+
         // Free icon resources, MUI won't do this
         if(icon)
         {
@@ -5137,10 +5238,11 @@ void gui_mch_show_popupmenu(vimmenu_T *menu UNUSED)
 }
 
 //------------------------------------------------------------------------------
-// gui_mch_mousehide - Not supported
+// gui_mch_mousehide - Hide or show the pointer ('mousehide')
 //------------------------------------------------------------------------------
-void gui_mch_mousehide(int hide UNUSED)
+void gui_mch_mousehide(int hide)
 {
+    (void) DoMethod(Con, M_ID(VimCon, MouseHide), (IPTR) hide);
 }
 
 //------------------------------------------------------------------------------
