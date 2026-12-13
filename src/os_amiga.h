@@ -92,6 +92,10 @@
 # define ftruncate(fd, len) (0)
 #endif
 
+#if defined(__AROS__) && !defined(PTRDIFF_MAX)
+# define PTRDIFF_MAX INTPTR_MAX
+#endif
+
 #include <time.h>	// for strftime() and others
 #ifdef HAVE_SYS_TIME_H
 # include <sys/time.h>	// for gettimeofday()
