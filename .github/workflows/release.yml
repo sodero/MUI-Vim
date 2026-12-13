@@ -21,24 +21,28 @@ jobs:
             image: rolfkopman/os4env
             mount: /opt/code
             cc: cc
+            strip: strip
             installer: true
           - name: AROS i386 ABI V0
             short: i386-aros
             image: rolfkopman/arosi386v0env
             mount: /opt/code
             cc: cc
+            strip: strip
             installer: true
           - name: AROS x86_64 ABI V1
             short: x86_64-aros
             image: rolfkopman/arosx64v1env
             mount: /opt/code
             cc: cc
+            strip: strip
             installer: true
           - name: MorphOS
             short: ppc-morphos
             image: rolfkopman/mosenv
             mount: /gg/code
             cc: cc
+            strip: strip
             installer: true
           - name: AmigaOS 3
             short: m68k-amigaos
@@ -60,8 +64,14 @@ jobs:
           -v ${{ github.workspace }}:${{ matrix.platform.mount }} \
           -w ${{ matrix.platform.mount }} \
           ${{ matrix.platform.image }} make -C InstallerLG/build ${{ matrix.platform.installer-args }}
-          cp InstallerLG/build/Installer dist/extras/${{ matrix.platform.short }}/InstallerLG
-          find dist
+        if [ -n "${{ matrix.platform.strip }}" ]; then
+          docker run --rm \
+            -v ${{ github.workspace }}:${{ matrix.platform.mount }} \
+            -w ${{ matrix.platform.mount }} \
+            ${{ matrix.platform.image }} ${{ matrix.platform.strip }} --strip-debug InstallerLG/build/Installer
+        fi
+        cp InstallerLG/build/Installer dist/extras/${{ matrix.platform.short }}/InstallerLG
+        find dist
 
     - name: Compile MUI-Vim
       run: |
@@ -69,7 +79,7 @@ jobs:
           -v ${{ github.workspace }}:${{ matrix.platform.mount }} \
           -w ${{ matrix.platform.mount }} \
           -e BUILD=mui \
-          ${{ matrix.platform.image }} make dist CC=${{ matrix.platform.cc }}
+          ${{ matrix.platform.image }} make dist CC=${{ matrix.platform.cc }} STRIP=${{ matrix.platform.strip }}
 
     - name: Publish release
       uses: softprops/action-gh-release@v3

@@ -21,6 +21,7 @@ EXT:=extras
 DEST:=MUI-Vim
 VER?=0
 REV?=0
+STRIP?=
 NOW:=$(shell date +%Y-%m-%d || echo 1985-07-23)
 
 #------------------------------------------------------------------------------------------
@@ -38,6 +39,9 @@ endef
 all: tmp/$(DEST)-$(TARGET).lha tmp/$(DEST)-$(TARGET).readme
 
 $(DEST)-$(TARGET).lha: $(DEST)/gVim $(DEST)/vi
+ifneq ($(STRIP),)
+	$(STRIP) --strip-debug $(DEST)/gVim $(DEST)/vi
+endif
 	lha $(LHAFLAGS) $@ $(DEST)
 	lha $(LHAFLAGS) $@ $(DEST).info
 ifeq ($(LHAFLAGS),ao5)
