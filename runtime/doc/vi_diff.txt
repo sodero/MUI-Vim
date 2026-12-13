@@ -1,4 +1,4 @@
-*vi_diff.txt*	For Vim version 9.2.  Last change: 2026 Nov 22
+*vi_diff.txt*	For Vim version 9.2.  Last change: 2026 Dec 08
 
 
 		  VIM REFERENCE MANUAL	  by Bram Moolenaar
